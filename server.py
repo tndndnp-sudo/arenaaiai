@@ -56,7 +56,7 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
         ctype, _ = mimetypes.guess_type(str(p))
         if not ctype:
             ctype = "application/octet-stream"
-        if ctype.startswith("text/"):
+        if ctype.startswith("text/") and "charset=" not in ctype:
             ctype += "; charset=utf-8"
         self.send_response(200)
         self.send_header("Content-Type", ctype)
@@ -80,7 +80,7 @@ class ReusableTCP(socketserver.ThreadingTCPServer):
 
 if __name__ == "__main__":
     with ReusableTCP(("0.0.0.0", PORT), PreviewHandler) as httpd:
-        print(f"pspwlkMT v1.0.0 live preview serving {ASSETS} on http://0.0.0.0:{PORT}", flush=True)
+        print(f"pspwlkMT v1.1.0 live preview serving {ASSETS} on http://0.0.0.0:{PORT}", flush=True)
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

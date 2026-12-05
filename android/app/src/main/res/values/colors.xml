@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg_dark">#090B14</color>
-    <color name="accent_cyan">#22D3EE</color>
-    <color name="accent_violet">#A855F7</color>
+    <color name="bg_dark">#0A0A0C</color>
+    <color name="surface_dark">#141418</color>
+    <color name="accent_mono">#F4F4F5</color>
+    <color name="accent_muted">#A1A1AA</color>
 </resources>

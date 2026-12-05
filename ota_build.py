@@ -16,20 +16,19 @@ ASSETS = ROOT / "android" / "app" / "src" / "main" / "assets"
 DB_DIR = ROOT / "db"
 APK_PATH = ROOT / "pspwlkMT.apk"
 
-VERSION_NAME = "1.0.0"
-VERSION_CODE = 1
+VERSION_NAME = "1.1.0"
+VERSION_CODE = 2
 MIN_NATIVE_VERSION_CODE = 1
 REPO = "tndndnp-sudo/arenaaiai"
 BRANCH = "arena/18f50696-arenaaiai"
 CHANGELOG = (
-    "v1.0.0: Релиз pspwlkMT — двухпанельный Root-проводник (su/Magisk/KernelSU/APatch), "
-    "IDE на 22+ языка с офлайн-подсветкой/Live Preview/Run, 6 живых тем (Vibe Neon + Lo-Fi, "
-    "Hacker Matrix + CRT, Halloween, Новый год + гирлянда/салют/таймер, Sakura, OLED), "
-    "APK/AXML/DEX Inspector, SQLite Studio, HEX-редактор, Code/Folder Diff, Disk Treemap, "
-    "Поиск дубликатов, Wi-Fi File Server, AES-256-GCM Сейф, маскировка «Калькулятор» и In-App OTA."
+    "v1.1.0: Полностью переработанный интерфейс — полупрозрачные карточки, ноль эмодзи, "
+    "собственный бесцветный монохромный ресурспак (91 векторная SVG-иконка), "
+    "монохромная иконка приложения, компактный двухпанельный режим на старте, убран стартовый попап PIN."
 )
 
 SCRIPT_ORDER = [
+    "js/icons.js",
     "js/themes.js",
     "js/bridge.js",
     "js/syntax.js",

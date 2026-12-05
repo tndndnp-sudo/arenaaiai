@@ -5,83 +5,83 @@
 (function (root) {
   "use strict";
 
-  const CFG_KEY = "pspwlk_theme_cfg_v1";
+  const CFG_KEY = "pspwlk_theme_cfg_v2";
 
   const THEMES = [
     {
       id: "vibe",
-      name: "Vibe Neon",
-      emoji: "🌌",
-      short: "Aurora · Glass · Lo-Fi",
-      barBg: "#090B14",
-      colors: ["#22d3ee", "#a855f7", "#f472b6"],
-      perkIcon: "🎵",
+      name: "Smoke Glass",
+      icon: "theme-vibe",
+      short: "Дымка · Стекло · Lo-Fi",
+      barBg: "#0A0A0C",
+      colors: ["#141418", "#52525b", "#f4f4f5"],
+      perkIcon: "audio-on",
       perkLabel: "Lo-Fi",
-      perkDesc: "Встроенный офлайн Lo-Fi ambient синтезатор (аккорды + мягкий дождь)",
+      perkDesc: "Офлайн ambient-синтезатор",
     },
     {
       id: "hacker",
-      name: "Hacker Matrix",
-      emoji: "💻",
-      short: "Matrix Rain · CRT · Clicks",
-      barBg: "#030905",
-      colors: ["#00ff88", "#00d4aa", "#39ff14"],
-      perkIcon: "⌨",
+      name: "Terminal",
+      icon: "theme-hacker",
+      short: "Matrix · CRT · Клики",
+      barBg: "#050706",
+      colors: ["#0b100d", "#4b5950", "#e8efe9"],
+      perkIcon: "keyboard",
       perkLabel: "Клики",
-      perkDesc: "Звук механических клавиш + эффект CRT scanlines + Matrix дождь",
+      perkDesc: "Звук клавиш, CRT-линии, дождь символов",
     },
     {
       id: "halloween",
-      name: "Halloween",
-      emoji: "🎃",
-      short: "Летучие мыши · Туман · Паутина",
-      barBg: "#0E0714",
-      colors: ["#ff7a18", "#9d4edd", "#ff2a6d"],
-      perkIcon: "🦇",
+      name: "Dusk",
+      icon: "theme-halloween",
+      short: "Силуэты · Туман · Паутина",
+      barBg: "#0A080C",
+      colors: ["#141018", "#5c5363", "#f2eef4"],
+      perkIcon: "theme-halloween",
       perkLabel: "Стая",
-      perkDesc: "Запустить пролёт стаи летучих мышей и вспышку молнии!",
+      perkDesc: "Пролёт силуэтов и мягкая вспышка",
     },
     {
       id: "newyear",
-      name: "Новый год",
-      emoji: "❄️",
-      short: "Снег · Гирлянда · Салют · Таймер",
-      barBg: "#06101F",
-      colors: ["#38bdf8", "#facc15", "#f87171"],
-      perkIcon: "🎆",
+      name: "Frost",
+      icon: "theme-newyear",
+      short: "Снег · Гирлянда · Таймер",
+      barBg: "#070A0F",
+      colors: ["#101620", "#556475", "#eff4f9"],
+      perkIcon: "spark",
       perkLabel: "Салют",
-      perkDesc: "Фейерверк на экране + гирлянда + обратный отсчёт до Нового года!",
+      perkDesc: "Искры на фоне, гирлянда и отсчёт до НГ",
     },
     {
       id: "sakura",
-      name: "Sakura Tokyo",
-      emoji: "🌸",
-      short: "Лепестки · Неон-индиго",
-      barBg: "#120B18",
-      colors: ["#f9a8d4", "#ec4899", "#818cf8"],
-      perkIcon: "🌸",
-      perkLabel: "Порыв",
-      perkDesc: "Вихрь лепестков сакуры по экрану",
+      name: "Petal",
+      icon: "theme-sakura",
+      short: "Лепестки · Графит",
+      barBg: "#0B090C",
+      colors: ["#171219", "#655862", "#f5f1f4"],
+      perkIcon: "wind",
+      perkLabel: "Ветер",
+      perkDesc: "Порыв ветра с лепестками",
     },
     {
       id: "oled",
-      name: "Minimal OLED",
-      emoji: "🖤",
-      short: "Pure #000 · 0% лишнего",
+      name: "OLED",
+      icon: "theme-oled",
+      short: "Pure #000 · Без эффектов",
       barBg: "#000000",
-      colors: ["#ffffff", "#60a5fa", "#34d399"],
-      perkIcon: "⚡",
-      perkLabel: "Turbo",
-      perkDesc: "Ноль анимаций — максимальная экономия батареи AMOLED",
+      colors: ["#000000", "#3f3f46", "#ffffff"],
+      perkIcon: "theme-oled",
+      perkLabel: "OLED",
+      perkDesc: "Без анимаций, экономия батареи",
     },
   ];
 
   const DEFAULT_CFG = {
     theme: "vibe",
-    fxIntensity: 0.8,   // 0..1.5
-    glassOpacity: 0.72, // 0.45..0.95
-    fontSize: 13,       // 11..17
-    radius: 12,         // 4..20
+    fxIntensity: 0.65,  // 0..1.5
+    glassOpacity: 0.42, // 0.15..0.90 (true translucent cards)
+    fontSize: 12.5,     // 11..16
+    radius: 10,         // 4..18
     crtLines: true,
     garland: true,
     soundClicks: false,
@@ -245,7 +245,7 @@
   function spawnFirework(cx, cy) {
     const x = cx || (W * (0.18 + Math.random() * 0.64));
     const y = cy || (H * (0.16 + Math.random() * 0.36));
-    const palette = ["#38bdf8", "#facc15", "#f87171", "#a855f7", "#4ade80", "#f472b6", "#ffffff"];
+    const palette = ["#ffffff", "#e4e4e7", "#d4d4d8", "#a1a1aa"];
     const c1 = palette[Math.floor(Math.random() * palette.length)];
     const c2 = palette[Math.floor(Math.random() * palette.length)];
     const count = 46;
@@ -301,29 +301,29 @@
     const id = cfg.theme;
     if (id === "vibe") {
       const on = toggleLofi();
-      return { active: on, toast: on ? "🎵 Lo-Fi Ambient включён (офлайн)" : "🔇 Lo-Fi выключен" };
+      return { active: on, toast: on ? "Lo-Fi ambient включён" : "Lo-Fi выключен" };
     }
     if (id === "hacker") {
       saveConfig({ soundClicks: !cfg.soundClicks });
       if (cfg.soundClicks) playKeyClick(1.1);
-      return { active: cfg.soundClicks, toast: cfg.soundClicks ? "⌨ Звуки мех. клавиш ВКЛ" : "⌨ Звуки клавиш ВЫКЛ" };
+      return { active: cfg.soundClicks, toast: cfg.soundClicks ? "Звук клавиш включён" : "Звук клавиш выключен" };
     }
     if (id === "halloween") {
       triggerBatSwarm();
-      return { active: false, toast: "🦇 Бу! Стая летучих мышей!" };
+      return { active: false, toast: "Эффект запущен" };
     }
     if (id === "newyear") {
       spawnFirework(W * 0.28, H * 0.24);
       setTimeout(() => spawnFirework(W * 0.72, H * 0.22), 200);
       setTimeout(() => spawnFirework(W * 0.5, H * 0.18), 420);
       setTimeout(() => spawnFirework(W * 0.38, H * 0.34), 680);
-      return { active: false, toast: "🎆 С наступающим Новым годом!" };
+      return { active: false, toast: "Салют запущен" };
     }
     if (id === "sakura") {
       triggerSakuraGust();
-      return { active: false, toast: "🌸 Порыв ветра с лепестками!" };
+      return { active: false, toast: "Порыв ветра" };
     }
-    return { active: false, toast: "🖤 Minimal OLED — 0% лишних эффектов" };
+    return { active: false, toast: "Режим OLED — анимации отключены" };
   }
 
   function applyVars() {
@@ -399,16 +399,16 @@
           ph: Math.random() * Math.PI * 2,
         });
       }
-      // Large soft aurora orbs
+      // Large soft monochrome light pools (visible softly through translucent cards)
       for (let i = 0; i < 3; i++) {
         particles.push({
           orb: true,
-          x: W * (0.2 + i * 0.3),
-          y: H * (0.25 + (i % 2) * 0.45),
-          r: Math.min(W, H) * (0.28 + i * 0.06),
-          vx: (i % 2 ? 0.22 : -0.18),
-          vy: (i % 2 ? -0.15 : 0.2),
-          color: i === 0 ? "rgba(34,211,238,0.11)" : (i === 1 ? "rgba(168,85,247,0.12)" : "rgba(244,114,182,0.08)"),
+          x: W * (0.18 + i * 0.32),
+          y: H * (0.22 + (i % 2) * 0.5),
+          r: Math.min(W, H) * (0.34 + i * 0.06),
+          vx: (i % 2 ? 0.16 : -0.14),
+          vy: (i % 2 ? -0.11 : 0.14),
+          color: i === 0 ? "rgba(255,255,255,0.065)" : (i === 1 ? "rgba(212,212,216,0.055)" : "rgba(161,161,170,0.045)"),
         });
       }
     } else if (cfg.theme === "hacker") {
@@ -447,7 +447,7 @@
           r: 1.5 + Math.random() * 3.2,
           vy: -0.25 - Math.random() * 0.55,
           ph: Math.random() * Math.PI * 2,
-          color: i % 3 === 0 ? "#c084fc" : "#ff7a18",
+            color: i % 3 === 0 ? "rgba(255,255,255,0.28)" : "rgba(212,212,216,0.22)",
         });
       }
       const bats = Math.max(3, Math.round(6 * mult));
@@ -485,8 +485,8 @@
     c.save();
     c.translate(x, y);
     const flap = Math.sin(wing) * 0.45;
-    c.fillStyle = `rgba(22, 10, 34, ${alpha})`;
-    c.strokeStyle = `rgba(255, 122, 24, ${alpha * 0.5})`;
+    c.fillStyle = `rgba(18, 18, 22, ${alpha})`;
+    c.strokeStyle = `rgba(255, 255, 255, ${alpha * 0.32})`;
     c.lineWidth = 0.8;
     c.beginPath();
     c.moveTo(0, 0);
@@ -503,7 +503,7 @@
     c.save();
     c.translate(x, y);
     c.rotate(rot);
-    c.fillStyle = `rgba(249, 168, 212, ${alpha})`;
+    c.fillStyle = `rgba(244, 244, 245, ${alpha * 0.45})`;
     c.beginPath();
     c.ellipse(0, 0, sz, sz * 0.52, 0, 0, Math.PI * 2);
     c.fill();
@@ -522,16 +522,16 @@
     }
 
     if (cfg.theme === "hacker" && !cfg.reduceMotion && cfg.fxIntensity > 0.05) {
-      ctx.fillStyle = "rgba(3, 9, 5, 0.16)";
+      ctx.fillStyle = "rgba(5, 7, 6, 0.18)";
       ctx.fillRect(0, 0, W, H);
       ctx.font = "600 13px monospace";
       for (let i = 0; i < matrixCols.length; i++) {
         const col = matrixCols[i];
         const ch = MATRIX_CHARS[(frameTick + i * 7 + Math.floor(col.y)) % MATRIX_CHARS.length];
-        ctx.fillStyle = `rgba(0, 255, 136, ${0.22 * Math.min(1.3, cfg.fxIntensity)})`;
+        ctx.fillStyle = `rgba(225, 232, 228, ${0.14 * Math.min(1.3, cfg.fxIntensity)})`;
         ctx.fillText(ch, col.x, col.y);
         if (Math.random() < 0.08) {
-          ctx.fillStyle = "rgba(180, 255, 210, 0.55)";
+          ctx.fillStyle = "rgba(255, 255, 255, 0.36)";
           ctx.fillText(ch, col.x, col.y);
         }
         col.y += col.speed;
@@ -562,8 +562,8 @@
             if (p.y < -10) { p.y = H + 10; p.x = Math.random() * W; }
             if (p.x < -10) p.x = W + 10;
             if (p.x > W + 10) p.x = -10;
-            const a = p.a * (0.65 + 0.35 * Math.sin(p.ph));
-            ctx.fillStyle = `hsla(${p.hue}, 92%, 70%, ${a})`;
+            const a = p.a * 0.35 * (0.65 + 0.35 * Math.sin(p.ph));
+            ctx.fillStyle = `rgba(244, 244, 245, ${a})`;
             ctx.beginPath();
             ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
             ctx.fill();
@@ -652,9 +652,9 @@
       ctx.globalAlpha = 1;
     }
 
-    // Halloween lightning flash
+    // Lightning flash (soft monochrome)
     if (flashAlpha > 0.005) {
-      ctx.fillStyle = `rgba(216, 180, 254, ${flashAlpha})`;
+      ctx.fillStyle = `rgba(255, 255, 255, ${flashAlpha * 0.55})`;
       ctx.fillRect(0, 0, W, H);
       flashAlpha *= 0.84;
     }
@@ -671,7 +671,7 @@
     const m = Math.floor((diff % 3600) / 60);
     const s = diff % 60;
     const pad = (n) => (n < 10 ? "0" + n : String(n));
-    el.textContent = `🎄 До ${now.getFullYear() + 1}: ${d}д ${pad(h)}:${pad(m)}:${pad(s)}`;
+    el.textContent = `${now.getFullYear() + 1}: ${d}d ${pad(h)}:${pad(m)}:${pad(s)}`;
   }
 
   function init() {
@@ -692,7 +692,7 @@
   function buildGarland() {
     const g = document.getElementById("nyGarland");
     if (!g || g.childElementCount > 0) return;
-    const colors = ["#ef4444", "#facc15", "#38bdf8", "#4ade80", "#e879f9", "#fb923c"];
+    const colors = ["rgba(255,255,255,0.85)", "rgba(212,212,216,0.75)", "rgba(244,244,245,0.9)"];
     for (let i = 0; i < 24; i++) {
       const bulb = document.createElement("span");
       bulb.className = "ny-bulb";

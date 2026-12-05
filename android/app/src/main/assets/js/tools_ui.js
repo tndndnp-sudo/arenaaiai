@@ -9,6 +9,7 @@
   "use strict";
 
   const B = () => root.PspwlkBridge;
+  const ic = (name, sz = 13) => (root.PspwlkIcons ? root.PspwlkIcons.svg(name, sz) : "");
   const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
   function humanSize(b) {
@@ -63,7 +64,7 @@
     let offset = 0;
     const pageLen = 256;
     const render = async () => {
-      ui.openModal(`🔢 HEX: ${filePath.split("/").pop()}`, `<div class="muted">Чтение байтов…</div>`);
+      ui.openModal(`HEX: ${filePath.split("/").pop()}`, `<div class="muted">Чтение байтов…</div>`);
       try {
         const r = await B().call("readHex", { path: filePath, offset, length: pageLen });
         const hex = r.hex || "";
@@ -92,9 +93,9 @@
           `<button class="btn ghost" id="hxGo">Перейти</button>` +
           `<button class="btn ghost" id="hxNext" ${offset + pageLen >= total ? "disabled" : ""}>Вперёд ▶</button>` +
           `</div>` +
-          `<details class="sub-box" style="margin-top:10px"><summary>✏ Записать HEX-патч по текущему offset (0x${offset.toString(16)})</summary>` +
+          `<details class="sub-box" style="margin-top:10px"><summary>${ic("edit", 12)} Записать HEX-патч по текущему offset (0x${offset.toString(16)})</summary>` +
           `<textarea id="hxPatch" class="inp mono" rows="3" style="margin-top:8px" placeholder="Пример: 50 4B 03 04">${esc(hex.replace(/(..)/g, "$1 ").trim())}</textarea>` +
-          `<button class="btn primary" id="hxSave" style="margin-top:6px">💾 Записать байты</button></details>`
+          `<button class="btn primary" id="hxSave" style="margin-top:6px">${ic("save", 13)} Записать байты</button></details>`
         );
         document.getElementById("hxPrev").onclick = () => { offset = Math.max(0, offset - pageLen); render(); };
         document.getElementById("hxNext").onclick = () => { offset += pageLen; render(); };
@@ -107,7 +108,7 @@
           try {
             const p = document.getElementById("hxPatch").value;
             const wr = await B().call("writeHex", { path: filePath, offset, hex: p });
-            ui.toast(`✓ Записано ${wr.written} байт`);
+            ui.toast(`Записано ${wr.written} байт`);
             render();
           } catch (e) { ui.toast("Ошибка: " + e.message); }
         };
@@ -120,7 +121,7 @@
   async function openApkInspector(ui, apkPath) {
     let dexSearch = "";
     const render = async () => {
-      ui.openModal(`📦 APK Inspector: ${apkPath.split("/").pop()}`, `<div class="muted">Анализ AndroidManifest, DEX и подписи…</div>`);
+      ui.openModal(`APK Inspector: ${apkPath.split("/").pop()}`, `<div class="muted">Анализ AndroidManifest, DEX и подписи…</div>`);
       try {
         const r = await B().call("inspectApk", { path: apkPath, dexSearch });
         const perms = (r.permissions || []).map((p) => {
@@ -149,20 +150,20 @@
           `<div><span>Версия</span><strong>${esc(r.versionName)} (${r.versionCode ?? "?"})</strong></div>` +
           `<div><span>SDK</span><strong>min ${r.minSdk ?? "?"} · target ${r.targetSdk ?? "?"}</strong></div>` +
           `<div><span>Размер</span><strong>${humanSize(r.size)} (${r.totalEntries} файлов)</strong></div>` +
-          `<div><span>Debuggable</span><strong>${r.debuggable ? "⚠️ true" : "✓ false"}</strong></div>` +
+          `<div><span>Debuggable</span><strong>${r.debuggable ? "true" : "false"}</strong></div>` +
           `</div>` +
           `<div class="btn-row" style="margin:10px 0">` +
-          `<button class="btn primary" id="apkBrowseZip">📂 Открыть как ZIP</button>` +
-          `<button class="btn ghost" id="apkEditManifest">📄 Манифест в IDE</button>` +
+          `<button class="btn primary" id="apkBrowseZip">${ic("archive", 13)} Открыть как ZIP</button>` +
+          `<button class="btn ghost" id="apkEditManifest">${ic("file-code", 13)} Манифест в IDE</button>` +
           `</div>` +
           `<h4 class="sec-h">DEX байткод & поиск строк</h4>` +
           `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Файл</th><th>Ver</th><th>Размер</th><th>Classes</th><th>Methods</th><th>Strings</th></tr></thead><tbody>${dexRows || "<tr><td colspan=6>Нет DEX</td></tr>"}</tbody></table></div>` +
-          `<div class="field-row" style="margin:8px 0"><input id="dexSearchInp" class="inp" placeholder="Поиск строки в classes.dex…" value="${esc(dexSearch)}"><button class="btn ghost" id="dexSearchBtn">🔍 Найти</button></div>` +
+          `<div class="field-row" style="margin:8px 0"><input id="dexSearchInp" class="inp" placeholder="Поиск строки в classes.dex…" value="${esc(dexSearch)}"><button class="btn ghost" id="dexSearchBtn">${ic("search", 13)} Найти</button></div>` +
           hitsHtml +
           `<h4 class="sec-h">Сертификат подписи</h4>${certs}` +
           `<h4 class="sec-h">Разрешения (${(r.permissions || []).length})</h4><div class="pill-wrap">${perms || '<span class="muted">Нет</span>'}</div>` +
           ((r.nativeLibs || []).length ? `<h4 class="sec-h">Native .so (${r.nativeLibs.length})</h4><div class="code-box mono sm">${r.nativeLibs.map(esc).join("<br>")}</div>` : "") +
-          `<details class="sub-box" style="margin-top:10px"><summary>📜 Декодированный AndroidManifest.xml (AXML → XML)</summary>` +
+          `<details class="sub-box" style="margin-top:10px"><summary>${ic("log", 12)} AndroidManifest.xml (AXML → XML)</summary>` +
           `<pre class="code-box mono sm" style="max-height:260px;overflow:auto">${root.PspwlkSyntax.highlight(r.manifestXml || "", "xml")}</pre></details>`
         );
         document.getElementById("apkBrowseZip").onclick = () => openZip(ui, apkPath);
@@ -181,18 +182,18 @@
 
   // ==================== 3. ZIP / ARCHIVE EXPLORER ====================
   async function openZip(ui, zipPath) {
-    ui.openModal(`🗜 Архив: ${zipPath.split("/").pop()}`, `<div class="muted">Чтение оглавления…</div>`);
+    ui.openModal(`Архив: ${zipPath.split("/").pop()}`, `<div class="muted">Чтение оглавления…</div>`);
     try {
       const r = await B().call("listZip", { path: zipPath });
       const rows = (r.entries || []).map((e) =>
         `<tr class="zip-row" data-entry="${esc(e.name)}" data-dir="${e.dir ? "1" : "0"}">` +
-        `<td>${e.dir ? "📁" : "📄"} <span class="mono sm">${esc(e.name)}</span></td>` +
+        `<td>${ic(e.dir ? "folder" : "file", 13)} <span class="mono sm">${esc(e.name)}</span></td>` +
         `<td class="mono sm r">${e.dir ? "DIR" : humanSize(e.size)}</td>` +
         `<td class="mono sm r muted">${esc(e.method)}</td></tr>`
       ).join("");
       ui.setModalBody(
         `<div class="tool-meta"><span class="pill">${r.totalEntries} записей</span><span class="pill">Архив: ${humanSize(r.archiveSize)}</span><span class="pill">Распакованный: ${humanSize(r.totalUncompressed)}</span></div>` +
-        `<div class="field-row" style="margin:8px 0"><input id="zipFlt" class="inp" placeholder="Фильтр файлов в архиве…"><button class="btn primary" id="zipExtractBtn">📤 Распаковать сюда</button></div>` +
+        `<div class="field-row" style="margin:8px 0"><input id="zipFlt" class="inp" placeholder="Фильтр файлов в архиве..."><button class="btn primary" id="zipExtractBtn">${ic("upload", 13)} Распаковать сюда</button></div>` +
         `<div class="tbl-wrap" style="max-height:52vh"><table class="tbl" id="zipTbl"><thead><tr><th>Путь</th><th class="r">Размер</th><th class="r">Метод</th></tr></thead><tbody>${rows}</tbody></table></div>`
       );
       document.getElementById("zipFlt").oninput = (ev) => {
@@ -205,7 +206,7 @@
         const dest = zipPath.replace(/\.(zip|apk|jar)$/i, "") + "_extracted";
         try {
           const ex = await B().call("extractZip", { path: zipPath, dest });
-          ui.toast(`✓ Распаковано ${ex.files} файлов в ${dest}`);
+          ui.toast(`Распаковано ${ex.files} файлов в ${dest}`);
           ui.refreshPanels();
         } catch (e) { ui.toast("Ошибка: " + e.message); }
       };
@@ -225,7 +226,7 @@
 
   // ==================== 4. SQLITE VIEWER & SQL EDITOR ====================
   async function openSqlite(ui, dbPath) {
-    ui.openModal(`🗄 SQLite: ${dbPath.split("/").pop()}`, `<div class="muted">Открытие базы данных…</div>`);
+    ui.openModal(`SQLite: ${dbPath.split("/").pop()}`, `<div class="muted">Открытие базы данных…</div>`);
     try {
       const r = await B().call("sqlTables", { path: dbPath });
       const chips = (r.tables || []).map((t) =>
@@ -233,10 +234,10 @@
       ).join("");
       const firstTbl = r.tables && r.tables[0] ? r.tables[0].name : "";
       ui.setModalBody(
-        `<div class="tool-meta"><span class="pill">${humanSize(r.size)}</span><span class="pill">${(r.tables || []).length} таблиц</span>${r.viaRoot ? '<span class="pill accent">ROOT ✓</span>' : ""}</div>` +
+        `<div class="tool-meta"><span class="pill">${humanSize(r.size)}</span><span class="pill">${(r.tables || []).length} таблиц</span>${r.viaRoot ? '<span class="pill accent">ROOT</span>' : ""}</div>` +
         `<div class="chip-row" style="margin:8px 0">${chips || '<span class="muted">Таблиц нет</span>'}</div>` +
         `<textarea id="sqlInput" class="inp mono" rows="3">${firstTbl ? `SELECT * FROM "${firstTbl}" LIMIT 100;` : "SELECT name, type FROM sqlite_master;"}</textarea>` +
-        `<div class="btn-row" style="margin:8px 0"><button class="btn primary" id="sqlRunBtn">▶ Выполнить SQL</button></div>` +
+        `<div class="btn-row" style="margin:8px 0"><button class="btn primary" id="sqlRunBtn">${ic("play", 12)} Выполнить SQL</button></div>` +
         `<div id="sqlOut" class="tbl-wrap" style="max-height:42vh"></div>`
       );
       const run = async (sql) => {
@@ -245,7 +246,7 @@
         try {
           const qr = await B().call("sqlQuery", { path: dbPath, sql, limit: 250 });
           if (!qr.readOnly) {
-            out.innerHTML = `<div class="ok-box">✓ Выполнено! Изменено строк: ${qr.changes ?? 0}</div>`;
+            out.innerHTML = `<div class="ok-box">Выполнено. Изменено строк: ${qr.changes ?? 0}</div>`;
             return;
           }
           const th = (qr.columns || []).map((c) => `<th>${esc(c)}</th>`).join("");
@@ -269,7 +270,7 @@
 
   // ==================== 5. CODE DIFF & FOLDER DIFF ====================
   async function openCodeDiff(ui, pathA, pathB) {
-    ui.openModal("🔀 Сравнение файлов (Code Diff)",
+    ui.openModal("Code Diff",
       `<div class="field-row"><input id="dfA" class="inp mono sm" value="${esc(pathA || "/storage/emulated/0/Projects/config_v1.json")}" placeholder="Файл A"></div>` +
       `<div class="field-row" style="margin-top:6px"><input id="dfB" class="inp mono sm" value="${esc(pathB || "/storage/emulated/0/Projects/config_v2.json")}" placeholder="Файл B"></div>` +
       `<div class="btn-row" style="margin:8px 0"><button class="btn primary" id="dfGo">Сравнить</button></div>` +
@@ -327,7 +328,7 @@
         btn.onclick = async () => {
           const dst = btn.dataset.sync === "ab" ? dirB : dirA;
           await B().call("copy", { paths: [btn.dataset.p], dstDir: dst });
-          ui.toast("✓ Скопировано");
+          ui.toast("Скопировано");
           ui.refreshPanels();
           openFolderDiff(ui, dirA, dirB);
         };
@@ -340,22 +341,24 @@
 
   // ==================== 6. DISK USAGE MAP (NOT IN MT!) ====================
   async function openDiskUsage(ui, dirPath) {
-    ui.openModal(`🗺 Анализатор диска: ${dirPath}`, `<div class="muted">Подсчёт размеров папок…</div>`);
+    ui.openModal(`Анализ диска: ${dirPath}`, `<div class="muted">Подсчёт размеров папок…</div>`);
     try {
       const r = await B().call("diskUsage", { path: dirPath });
       const total = Math.max(1, r.total || 1);
-      const colors = ["#22d3ee", "#a855f7", "#f472b6", "#38bdf8", "#4ade80", "#facc15", "#fb923c", "#f87171"];
+      const shades = [0.18, 0.14, 0.11, 0.09, 0.075, 0.06, 0.05, 0.04];
       const fsUsed = Math.max(0, (r.fsTotal || 0) - (r.fsFree || 0));
       const fsPct = r.fsTotal ? ((fsUsed * 100) / r.fsTotal).toFixed(1) : 0;
       const treemap = (r.items || []).slice(0, 8).map((it, i) => {
         const pct = Math.max(4, (it.size * 100) / total);
-        return `<div class="tm-cell" style="flex:${pct};background:${colors[i % colors.length]}33;border-color:${colors[i % colors.length]}" data-du-dir="${it.dir ? esc(it.path) : ""}" title="${esc(it.name)} — ${humanSize(it.size)}"><span>${esc(it.name)}</span><small>${humanSize(it.size)}</small></div>`;
+        const a = shades[i % shades.length];
+        return `<div class="tm-cell" style="flex:${pct};background:rgba(255,255,255,${a});border-color:rgba(255,255,255,${(a + 0.1).toFixed(2)})" data-du-dir="${it.dir ? esc(it.path) : ""}" title="${esc(it.name)} — ${humanSize(it.size)}"><span>${esc(it.name)}</span><small>${humanSize(it.size)}</small></div>`;
       }).join("");
       const bars = (r.items || []).map((it, i) => {
         const pct = ((it.size * 100) / total).toFixed(1);
+        const barOp = Math.max(0.28, 0.88 - i * 0.07).toFixed(2);
         return `<div class="du-row" data-du-dir="${it.dir ? esc(it.path) : ""}">` +
-          `<div class="du-head"><span>${it.dir ? "📁" : "📄"} <strong>${esc(it.name)}</strong> ${it.files ? `<small class="muted">(${it.files})</small>` : ""}</span><span class="mono sm">${humanSize(it.size)} (${pct}%)</span></div>` +
-          `<div class="prog-track"><div class="prog-fill" style="width:${pct}%;background:${colors[i % colors.length]}"></div></div></div>`;
+          `<div class="du-head"><span class="hit-title">${ic(it.dir ? "folder" : "file", 13)} <strong>${esc(it.name)}</strong> ${it.files ? `<small class="muted">(${it.files})</small>` : ""}</span><span class="mono sm">${humanSize(it.size)} (${pct}%)</span></div>` +
+          `<div class="prog-track"><div class="prog-fill" style="width:${pct}%;opacity:${barOp}"></div></div></div>`;
       }).join("");
       ui.setModalBody(
         `<div class="tool-meta"><span class="pill accent">Раздел: ${humanSize(fsUsed)} / ${humanSize(r.fsTotal)} (${fsPct}%)</span><span class="pill">В папке: ${humanSize(r.total)}</span>${r.partial ? '<span class="pill warn">Лимит 18k файлов</span>' : ""}</div>` +
@@ -372,7 +375,7 @@
 
   // ==================== 7. DUPLICATE FINDER (NOT IN MT!) ====================
   async function openDuplicates(ui, dirPath) {
-    ui.openModal(`👯 Поиск дубликатов: ${dirPath}`, `<div class="muted">Сравнение файлов по размеру и SHA-256…</div>`);
+    ui.openModal(`Поиск дубликатов: ${dirPath}`, `<div class="muted">Сравнение файлов по размеру и SHA-256…</div>`);
     try {
       const r = await B().call("findDuplicates", { path: dirPath, minBytes: 32 });
       const cards = (r.groups || []).map((g) =>
@@ -380,18 +383,18 @@
         `<div class="du-head"><span class="mono sm">SHA: ${esc(g.hash)}…</span><span class="pill warn">${humanSize(g.size)} × ${g.files.length}</span></div>` +
         g.files.map((fp, idx) =>
           `<div class="dup-line"><span class="mono sm" style="word-break:break-all">${esc(fp)}</span>` +
-          (idx > 0 ? `<button class="btn xs danger" data-del-dup="${esc(fp)}">🗑</button>` : `<span class="pill ok">оригинал</span>`) + `</div>`
+          (idx > 0 ? `<button class="btn xs danger" data-del-dup="${esc(fp)}" title="Удалить">${ic("trash", 12)}</button>` : `<span class="pill ok">оригинал</span>`) + `</div>`
         ).join("") + `</div>`
       ).join("");
       ui.setModalBody(
         `<div class="tool-meta"><span class="pill">Проверено: ${r.scanned}</span><span class="pill warn">Лишних: ${humanSize(r.wastedBytes)}</span><span class="pill">Групп: ${(r.groups || []).length}</span></div>` +
-        `<div style="max-height:52vh;overflow:auto;margin-top:8px">${cards || '<div class="ok-box">✓ Дубликаты не найдены!</div>'}</div>`
+        `<div style="max-height:52vh;overflow:auto;margin-top:8px">${cards || '<div class="ok-box">Дубликаты не найдены</div>'}</div>`
       );
       document.querySelectorAll("[data-del-dup]").forEach((b) => {
         b.onclick = async () => {
           await B().call("delete", { paths: [b.dataset.delDup] });
           b.closest(".dup-line").remove();
-          ui.toast("🗑 Копия удалена");
+          ui.toast("Копия удалена");
           ui.refreshPanels();
         };
       });
@@ -401,19 +404,19 @@
   // ==================== 8. WI-FI FILE SERVER (NOT IN MT!) ====================
   async function openWifiServer(ui, curDir) {
     const render = async () => {
-      ui.openModal("📡 Wi-Fi HTTP File Server", `<div class="muted">Проверка статуса…</div>`);
+      ui.openModal("Wi-Fi File Server", `<div class="muted">Проверка статуса…</div>`);
       const st = await B().call("wifiStatus");
       ui.setModalBody(
         `<div class="sub-box">` +
-        `<div style="font-size:15px;font-weight:700">${st.running ? "🟢 Сервер запущен" : "⚪ Сервер остановлен"}</div>` +
+        `<div style="font-size:15px;font-weight:700">${st.running ? '<span class="status-dot on"></span>Сервер запущен' : '<span class="status-dot"></span>Сервер остановлен'}</div>` +
         (st.running
           ? `<div class="wifi-url mono" id="wfUrl">${esc(st.url)}</div>` +
             `<div class="muted sm">Откройте эту ссылку в браузере на ПК или iPhone в той же Wi-Fi сети — можно скачивать и загружать файлы!</div>` +
-            `<div class="btn-row" style="margin-top:10px"><button class="btn ghost" id="wfCopy">📋 Копировать URL</button><button class="btn danger" id="wfStop">⏹ Остановить</button></div>`
+            `<div class="btn-row" style="margin-top:10px"><button class="btn ghost" id="wfCopy">${ic("copy", 13)} Копировать URL</button><button class="btn danger" id="wfStop">${ic("stop", 13)} Остановить</button></div>`
           : `<div class="field" style="margin-top:10px"><label>Папка для доступа</label><input id="wfDir" class="inp mono sm" value="${esc(curDir)}"></div>` +
             `<div class="field-row" style="margin-top:8px"><div class="field"><label>Порт</label><input id="wfPort" class="inp" type="number" value="${st.port || 8787}"></div>` +
             `<div class="field"><label>PIN (опционально)</label><input id="wfPin" class="inp" type="password" placeholder="Пусто = без PIN"></div></div>` +
-            `<div class="btn-row" style="margin-top:10px"><button class="btn primary" id="wfStart">▶ Запустить Wi-Fi сервер</button></div>`) +
+            `<div class="btn-row" style="margin-top:10px"><button class="btn primary" id="wfStart">${ic("play", 13)} Запустить Wi-Fi сервер</button></div>`) +
         `</div>`
       );
       const bs = document.getElementById("wfStart");
@@ -426,7 +429,7 @@
       const bx = document.getElementById("wfStop");
       if (bx) bx.onclick = async () => { await B().call("wifiStop"); render(); };
       const bc = document.getElementById("wfCopy");
-      if (bc) bc.onclick = () => { B().copyText(st.url); ui.toast("📋 URL скопирован"); };
+      if (bc) bc.onclick = () => { B().copyText(st.url); ui.toast("URL скопирован"); };
     };
     render();
   }
@@ -435,7 +438,7 @@
   async function openAppManager(ui) {
     let filter = "user";
     const render = async () => {
-      ui.openModal("📱 Менеджер приложений", `<div class="muted">Загрузка списка…</div>`);
+      ui.openModal("Приложения", `<div class="muted">Загрузка списка…</div>`);
       try {
         const r = await B().call("listApps", { filter });
         const rows = (r.apps || []).map((a) =>
@@ -443,11 +446,11 @@
           `<div><strong>${esc(a.name)}</strong> ${a.system ? '<span class="pill">SYS</span>' : ""} ${!a.enabled ? '<span class="pill warn">FROZEN</span>' : ""}` +
           `<div class="mono sm muted">${esc(a.pkg)} · v${esc(a.version)} · ${humanSize(a.apkSize)}</div></div>` +
           `<div class="btn-row compact">` +
-          `<button class="btn xs ghost" data-am="pull" data-pkg="${esc(a.pkg)}" title="Извлечь APK">📦</button>` +
-          `<button class="btn xs ghost" data-am="data" data-dir="${esc(a.dataDir)}" title="Открыть /data/data">📂</button>` +
-          `<button class="btn xs ghost" data-am="inspect" data-apk="${esc(a.apkPath)}" title="APK Inspector">🔍</button>` +
-          `<button class="btn xs ghost" data-am="${a.enabled ? "disable" : "enable"}" data-pkg="${esc(a.pkg)}" title="Freeze / Unfreeze (Root)">${a.enabled ? "❄" : "🔥"}</button>` +
-          `<button class="btn xs ghost" data-am="clearCache" data-pkg="${esc(a.pkg)}" title="Очистить кэш (Root)">🧹</button>` +
+          `<button class="btn xs ghost" data-am="pull" data-pkg="${esc(a.pkg)}" title="Извлечь APK">${ic("apk", 13)}</button>` +
+          `<button class="btn xs ghost" data-am="data" data-dir="${esc(a.dataDir)}" title="Открыть /data/data">${ic("folder-open", 13)}</button>` +
+          `<button class="btn xs ghost" data-am="inspect" data-apk="${esc(a.apkPath)}" title="APK Inspector">${ic("search", 13)}</button>` +
+          `<button class="btn xs ghost" data-am="${a.enabled ? "disable" : "enable"}" data-pkg="${esc(a.pkg)}" title="Freeze / Unfreeze (Root)">${ic(a.enabled ? "lock" : "unlock", 13)}</button>` +
+          `<button class="btn xs ghost" data-am="clearCache" data-pkg="${esc(a.pkg)}" title="Очистить кэш (Root)">${ic("clear", 13)}</button>` +
           `</div></div>`
         ).join("");
         ui.setModalBody(
@@ -466,14 +469,14 @@
             try {
               if (act === "pull") {
                 const ex = await B().call("extractApk", { pkg: b.dataset.pkg });
-                ui.toast("✓ APK сохранён: " + ex.dest);
+                ui.toast("APK сохранён: " + ex.dest);
               } else if (act === "data") {
                 ui.closeModal(); ui.navigateActive(b.dataset.dir);
               } else if (act === "inspect") {
                 openApkInspector(ui, b.dataset.apk);
               } else {
                 const ar = await B().call("appAction", { pkg: b.dataset.pkg, action: act });
-                ui.toast(ar.out || "✓ Готово");
+                ui.toast(ar.out || "Готово");
                 render();
               }
             } catch (e) { ui.toast("Ошибка: " + e.message); }
@@ -487,7 +490,7 @@
   // ==================== 10. SYSTEM MONITOR, LOGCAT, GETPROP ====================
   async function openSysMonitor(ui) {
     const render = async () => {
-      ui.openModal("📊 Системный монитор", `<div class="muted">Сбор метрик…</div>`);
+      ui.openModal("Системный монитор", `<div class="muted">Сбор метрик…</div>`);
       try {
         const s = await B().call("sysInfo");
         const ramPct = s.memTotal ? ((s.memUsed * 100) / s.memTotal).toFixed(1) : 0;
@@ -497,13 +500,13 @@
           `<div><span>Устройство</span><strong>${esc(s.device)}</strong></div>` +
           `<div><span>Android</span><strong>${esc(s.android)}</strong></div>` +
           `<div><span>CPU / ABI</span><strong>${s.cores} ядер · ${esc(s.abi)}</strong></div>` +
-          `<div><span>Root</span><strong>${s.root ? "🟢 " + esc(s.suInfo || "uid=0") : "⚪ User"}</strong></div>` +
+          `<div><span>Root</span><strong>${s.root ? '<span class="status-dot on"></span>' + esc(s.suInfo || "uid=0") : '<span class="status-dot"></span>User'}</strong></div>` +
           `<div><span>Батарея</span><strong>${s.batteryPct >= 0 ? s.batteryPct + "%" : "—"} · ${s.batteryTempC ? s.batteryTempC.toFixed(1) + "°C" : ""}</strong></div>` +
           `<div><span>Kernel</span><strong class="mono sm">${esc(s.kernel)}</strong></div>` +
           `</div>` +
           `<div class="du-row" style="margin-top:10px"><div class="du-head"><span>RAM</span><span class="mono sm">${humanSize(s.memUsed)} / ${humanSize(s.memTotal)} (${ramPct}%)</span></div><div class="prog-track"><div class="prog-fill" style="width:${ramPct}%"></div></div></div>` +
           `<div class="du-row"><div class="du-head"><span>Память /data</span><span class="mono sm">${humanSize(s.storageUsed)} / ${humanSize(s.storageTotal)} (${stPct}%)</span></div><div class="prog-track"><div class="prog-fill" style="width:${stPct}%"></div></div></div>` +
-          `<div class="btn-row" style="margin:8px 0"><button class="btn ghost" id="smRef">↻ Обновить</button><button class="btn ghost" id="smLog">📜 Logcat</button><button class="btn ghost" id="smProp">⚙ getprop</button></div>` +
+          `<div class="btn-row" style="margin:8px 0"><button class="btn ghost" id="smRef">${ic("refresh", 13)} Обновить</button><button class="btn ghost" id="smLog">${ic("log", 13)} Logcat</button><button class="btn ghost" id="smProp">${ic("config", 13)} getprop</button></div>` +
           `<h4 class="sec-h">Разделы (df -h)</h4><pre class="code-box mono sm" style="max-height:130px;overflow:auto">${esc(s.df)}</pre>` +
           `<h4 class="sec-h">Процессы (ps)</h4>` +
           `<div class="field-row" style="margin-bottom:6px"><input id="killInp" class="inp sm" type="number" placeholder="PID для kill -9 (Root)"><button class="btn xs danger" id="killBtn">Kill</button></div>` +
@@ -525,7 +528,7 @@
   async function openLogcat(ui) {
     let level = "I", filter = "";
     const render = async () => {
-      ui.openModal("📜 Live Logcat", `<div class="muted">Чтение буфера…</div>`);
+      ui.openModal("Logcat", `<div class="muted">Чтение буфера…</div>`);
       const r = await B().call("logcat", { level, filter, lines: 220 });
       ui.setModalBody(
         `<div class="field-row"><select id="lcLvl" class="inp sm" style="max-width:95px">${["V","D","I","W","E","F"].map((l) => `<option ${l===level?"selected":""}>${l}</option>`).join("")}</select>` +
@@ -542,7 +545,7 @@
   }
 
   async function openGetprop(ui) {
-    ui.openModal("⚙ Android Properties (getprop)", `<div class="muted">Чтение свойств…</div>`);
+    ui.openModal("Android Properties (getprop)", `<div class="muted">Чтение свойств…</div>`);
     const r = await B().call("getprop");
     const lines = String(r.text || "").split("\n").filter(Boolean);
     ui.setModalBody(
@@ -557,22 +560,22 @@
 
   // ==================== 11. HASHES, CHMOD/SELINUX, VAULT, GREP, BATCH RENAME ====================
   async function openHashes(ui, path) {
-    ui.openModal(`#️⃣ Хеш-суммы: ${path.split("/").pop()}`, `<div class="muted">Вычисление…</div>`);
+    ui.openModal(`Хеш-суммы: ${path.split("/").pop()}`, `<div class="muted">Вычисление…</div>`);
     try {
       const r = await B().call("hashes", { path });
       const rows = [["CRC32", r.crc32], ["MD5", r.md5], ["SHA-1", r.sha1], ["SHA-256", r.sha256], ["SHA-512", r.sha512]]
-        .map(([k, v]) => `<div class="sub-box" style="margin-bottom:6px"><div class="du-head"><strong>${k}</strong><button class="btn xs ghost" data-cp="${esc(v)}">📋</button></div><div class="mono sm" style="word-break:break-all;margin-top:4px">${esc(v)}</div></div>`).join("");
+        .map(([k, v]) => `<div class="sub-box" style="margin-bottom:6px"><div class="du-head"><strong>${k}</strong><button class="btn xs ghost" data-cp="${esc(v)}" title="Копировать">${ic("copy", 12)}</button></div><div class="mono sm" style="word-break:break-all;margin-top:4px">${esc(v)}</div></div>`).join("");
       ui.setModalBody(
         `<div class="tool-meta"><span class="pill">${humanSize(r.size)} (${r.size} B)</span></div>` + rows +
         `<input id="hashCmp" class="inp mono sm" placeholder="Вставьте хеш для сверки…"><div id="hashCmpRes" class="sm" style="margin-top:6px"></div>`
       );
-      document.querySelectorAll("[data-cp]").forEach((b) => { b.onclick = () => { B().copyText(b.dataset.cp); ui.toast("📋 Скопировано"); }; });
+      document.querySelectorAll("[data-cp]").forEach((b) => { b.onclick = () => { B().copyText(b.dataset.cp); ui.toast("Скопировано"); }; });
       document.getElementById("hashCmp").oninput = (ev) => {
         const q = ev.target.value.trim().toLowerCase();
         const el = document.getElementById("hashCmpRes");
         if (!q) { el.textContent = ""; return; }
         const ok = [r.crc32, r.md5, r.sha1, r.sha256, r.sha512].some((x) => String(x || "").toLowerCase() === q);
-        el.innerHTML = ok ? '<span class="pill ok">✓ Хеш совпал!</span>' : '<span class="pill warn">✗ Не совпадает</span>';
+        el.innerHTML = ok ? '<span class="pill ok">Совпадает</span>' : '<span class="pill warn">Не совпадает</span>';
       };
     } catch (e) { ui.setModalBody(`<div class="err-box">${esc(e.message)}</div>`); }
   }
@@ -587,7 +590,7 @@
     };
     const st = await B().call("stat", { path: item.path }).catch(() => ({ stat: "", selinux: "" }));
     const seMatch = String(st.selinux || "").match(/u:object_r:[^\s]+/);
-    ui.openModal(`🔑 Права / Root: ${item.name}`,
+    ui.openModal(`Права: ${item.name}`,
       `<div class="chmod-grid">` +
       `<div></div><div>R (4)</div><div>W (2)</div><div>X (1)</div>` +
       `<div>Owner</div><input type=checkbox id=cm_ur ${bits.ur?"checked":""}><input type=checkbox id=cm_uw ${bits.uw?"checked":""}><input type=checkbox id=cm_ux ${bits.ux?"checked":""}>` +
@@ -604,7 +607,7 @@
       `<label class="radio-chip" style="margin:8px 0"><input type=checkbox id=cmRec> Рекурсивно (-R для папок)</label>` +
       `<div class="field-row" style="margin-top:8px"><div class="field"><label>Owner:Group (chown)</label><input id="cmOwn" class="inp mono sm" value="${esc(item.owner || "root:root")}"></div>` +
       `<div class="field"><label>SELinux (chcon)</label><input id="cmSe" class="inp mono sm" value="${esc(seMatch ? seMatch[0] : "")}" placeholder="u:object_r:system_file:s0"></div></div>` +
-      `<div class="btn-row" style="margin-top:12px"><button class="btn primary" id="cmApply">✓ Применить chmod</button><button class="btn ghost" id="cmApplyOwn">chown</button><button class="btn ghost" id="cmApplySe">chcon</button></div>` +
+      `<div class="btn-row" style="margin-top:12px"><button class="btn primary" id="cmApply">${ic("check", 13)} Применить chmod</button><button class="btn ghost" id="cmApplyOwn">chown</button><button class="btn ghost" id="cmApplySe">chcon</button></div>` +
       (st.stat ? `<pre class="code-box mono sm" style="margin-top:10px;max-height:130px;overflow:auto">${esc(st.stat)}</pre>` : "")
     );
     const calcOct = () => {
@@ -619,27 +622,27 @@
     document.querySelectorAll("[id^=cm_]").forEach((c) => c.addEventListener("change", calcOct));
     document.querySelectorAll("[data-preset]").forEach((b) => { b.onclick = () => { document.getElementById("cmOct").value = b.dataset.preset; }; });
     document.getElementById("cmApply").onclick = async () => {
-      try { await B().call("chmod", { path: item.path, mode: document.getElementById("cmOct").value.trim(), recursive: document.getElementById("cmRec").checked }); ui.toast("✓ chmod применён"); ui.refreshPanels(); } catch (e) { ui.toast(e.message); }
+      try { await B().call("chmod", { path: item.path, mode: document.getElementById("cmOct").value.trim(), recursive: document.getElementById("cmRec").checked }); ui.toast("chmod применён"); ui.refreshPanels(); } catch (e) { ui.toast(e.message); }
     };
     document.getElementById("cmApplyOwn").onclick = async () => {
-      try { await B().call("chown", { path: item.path, owner: document.getElementById("cmOwn").value.trim(), recursive: document.getElementById("cmRec").checked }); ui.toast("✓ chown применён"); ui.refreshPanels(); } catch (e) { ui.toast(e.message); }
+      try { await B().call("chown", { path: item.path, owner: document.getElementById("cmOwn").value.trim(), recursive: document.getElementById("cmRec").checked }); ui.toast("chown применён"); ui.refreshPanels(); } catch (e) { ui.toast(e.message); }
     };
     document.getElementById("cmApplySe").onclick = async () => {
-      try { await B().call("chcon", { path: item.path, context: document.getElementById("cmSe").value.trim() }); ui.toast("✓ SELinux контекст обновлён"); } catch (e) { ui.toast(e.message); }
+      try { await B().call("chcon", { path: item.path, context: document.getElementById("cmSe").value.trim() }); ui.toast("SELinux контекст обновлён"); } catch (e) { ui.toast(e.message); }
     };
   }
 
   function openVault(ui, filePath) {
     const isEnc = String(filePath || "").endsWith(".pmtv");
-    ui.openModal("🔐 AES-256-GCM Сейф",
+    ui.openModal("AES-256-GCM Сейф",
       `<div class="sub-box">` +
       `<div class="muted sm" style="margin-bottom:8px">Настоящее аутентифицированное шифрование <strong>AES-256-GCM + PBKDF2-HMAC-SHA256</strong> (120 000 итераций). Без пароля расшифровать <code>.pmtv</code> невозможно.</div>` +
       `<div class="field"><label>Файл</label><input id="vtPath" class="inp mono sm" value="${esc(filePath || "/storage/emulated/0/Vault/passwords_demo.txt")}"></div>` +
       `<div class="field" style="margin-top:8px"><label>Пароль шифрования</label><input id="vtPass" class="inp" type="password" placeholder="Минимум 4 символа"></div>` +
       `<label class="radio-chip" style="margin:10px 0"><input id="vtDel" type="checkbox"> Удалить исходник после операции</label>` +
       `<div class="btn-row">` +
-      `<button class="btn ${isEnc?"ghost":"primary"}" id="vtEnc">🔒 Зашифровать (.pmtv)</button>` +
-      `<button class="btn ${isEnc?"primary":"ghost"}" id="vtDec">🔓 Расшифровать</button>` +
+      `<button class="btn ${isEnc?"ghost":"primary"}" id="vtEnc">${ic("lock", 13)} Зашифровать (.pmtv)</button>` +
+      `<button class="btn ${isEnc?"primary":"ghost"}" id="vtDec">${ic("unlock", 13)} Расшифровать</button>` +
       `</div></div>`
     );
     const run = async (dec) => {
@@ -648,7 +651,7 @@
       const del = document.getElementById("vtDel").checked;
       try {
         const r = await B().call(dec ? "decryptFile" : "encryptFile", { path: p, password: pw, deleteOrig: del });
-        ui.toast((dec ? "🔓 Расшифровано: " : "🔒 Зашифровано: ") + r.outPath.split("/").pop());
+        ui.toast((dec ? "Расшифровано: " : "Зашифровано: ") + r.outPath.split("/").pop());
         ui.closeModal();
         ui.refreshPanels();
       } catch (e) { ui.toast("Ошибка: " + e.message); }
@@ -659,10 +662,10 @@
 
   function openSearchGrep(ui, rootDir, defaultMode) {
     let mode = defaultMode || "name";
-    ui.openModal("🔍 Поиск файлов и Grep по тексту",
+    ui.openModal("Поиск / Grep",
       `<div class="chip-row" style="margin-bottom:8px">` +
-      `<button class="chip ${mode==="name"?"active":""}" id="sgName">📂 По имени файла</button>` +
-      `<button class="chip ${mode==="grep"?"active":""}" id="sgGrep">📝 Grep внутри файлов</button></div>` +
+      `<button class="chip ${mode==="name"?"active":""}" id="sgName">${ic("folder", 12)} По имени</button>` +
+      `<button class="chip ${mode==="grep"?"active":""}" id="sgGrep">${ic("file-text", 12)} Grep по тексту</button></div>` +
       `<div class="field-row"><input id="sgRoot" class="inp mono sm" value="${esc(rootDir)}"></div>` +
       `<div class="field-row" style="margin-top:6px"><input id="sgQ" class="inp" placeholder="Запрос или RegExp…"><button class="btn primary" id="sgGo">Искать</button></div>` +
       `<div class="chip-row" style="margin:6px 0"><label class="radio-chip"><input type=checkbox id="sgRe"> RegExp</label><label class="radio-chip"><input type=checkbox id="sgCs"> Учитывать регистр</label></div>` +
@@ -685,7 +688,7 @@
         if (mode === "name") {
           const r = await B().call("searchFiles", { root: rt, query: q, regex: document.getElementById("sgRe").checked });
           out.innerHTML = (r.hits || []).map((h) =>
-            `<div class="hit-row" data-hp="${esc(h.path)}" data-hd="${h.dir?"1":"0"}">${h.dir?"📁":"📄"} <strong>${esc(h.name)}</strong><div class="mono sm muted">${esc(h.path)}</div></div>`
+            `<div class="hit-row" data-hp="${esc(h.path)}" data-hd="${h.dir?"1":"0"}">${ic(h.dir ? "folder" : "file", 13)} <strong>${esc(h.name)}</strong><div class="mono sm muted">${esc(h.path)}</div></div>`
           ).join("") || '<div class="muted">Ничего не найдено</div>';
           out.querySelectorAll(".hit-row").forEach((el) => {
             el.onclick = () => {
@@ -712,11 +715,11 @@
 
   function openBatchRename(ui, items) {
     if (!items || !items.length) { ui.toast("Выделите файлы в панели"); return; }
-    ui.openModal(`✏ Пакетное переименование (${items.length})`,
+    ui.openModal(`Переименование (${items.length})`,
       `<div class="field-row"><div class="field"><label>Найти (RegExp)</label><input id="brPat" class="inp mono" placeholder="например \\.txt$"></div>` +
       `<div class="field"><label>Заменить на</label><input id="brRep" class="inp mono" placeholder=".bak"></div></div>` +
       `<div id="brPrev" class="code-box mono sm" style="max-height:36vh;overflow:auto;margin:10px 0"></div>` +
-      `<button class="btn primary" id="brApply">✓ Переименовать</button>`
+      `<button class="btn primary" id="brApply">${ic("check", 13)} Переименовать</button>`
     );
     const compute = () => {
       const p = document.getElementById("brPat").value;
@@ -747,7 +750,7 @@
           n++;
         }
       }
-      ui.toast(`✓ Переименовано: ${n}`);
+      ui.toast(`Переименовано: ${n}`);
       ui.closeModal();
       ui.refreshPanels();
     };

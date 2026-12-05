@@ -11,6 +11,7 @@
   var KEY = "ota_bundle_v1";
   var FAIL_KEY = "pspwlk_ota_fails_v1";
   var BASE_SCRIPTS = [
+    "js/icons.js",
     "js/themes.js",
     "js/bridge.js",
     "js/syntax.js",

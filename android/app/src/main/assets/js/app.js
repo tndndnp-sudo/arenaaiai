@@ -12,24 +12,26 @@
   const SEC = window.PspwlkSecurity;
   const TOOLS = window.PspwlkTools;
   const UPD = window.PspwlkUpdater;
+  const IC = window.PspwlkIcons;
+  const ic = (name, sz = 14, cls = "") => (IC ? IC.svg(name, sz, cls) : "");
 
   const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  const BM_KEY = "pspwlk_bookmarks_v1";
+  const BM_KEY = "pspwlk_bookmarks_v2";
 
   const DEFAULT_BOOKMARKS = [
-    { label: "📱 SDCard", path: "/storage/emulated/0" },
-    { label: "⚡ Projects", path: "/storage/emulated/0/Projects" },
-    { label: "📥 Download", path: "/storage/emulated/0/Download" },
-    { label: "🔐 Vault", path: "/storage/emulated/0/Vault" },
-    { label: "🧩 / (Root)", path: "/" },
-    { label: "⚙ /system", path: "/system" },
-    { label: "🗄 /data/data", path: "/data/data" },
-    { label: "🛡 Magisk", path: "/data/adb/modules" },
+    { ic: "storage", label: "SDCard", path: "/storage/emulated/0" },
+    { ic: "code", label: "Projects", path: "/storage/emulated/0/Projects" },
+    { ic: "download", label: "Download", path: "/storage/emulated/0/Download" },
+    { ic: "lock", label: "Vault", path: "/storage/emulated/0/Vault" },
+    { ic: "root", label: "/", path: "/" },
+    { ic: "config", label: "system", path: "/system" },
+    { ic: "database", label: "data", path: "/data/data" },
+    { ic: "shield", label: "Magisk", path: "/data/adb/modules" },
   ];
 
   const state = {
     view: "files", // files | ide | term | tools | settings
-    splitMode: window.innerWidth >= 780,
+    splitMode: true,
     activePane: "A",
     sortBy: "name", // name | size | time | ext
     sortAsc: true,
@@ -72,9 +74,11 @@
     toastTimer = setTimeout(() => el.classList.remove("show"), 2800);
   }
 
-  function openModal(title, bodyHtml) {
+  function openModal(title, bodyHtml, iconName) {
     const ov = document.getElementById("modalOverlay");
-    document.getElementById("modalTitle").textContent = title;
+    const tEl = document.getElementById("modalTitle");
+    if (iconName) tEl.innerHTML = ic(iconName, 15) + "<span>" + esc(title) + "</span>";
+    else tEl.textContent = title;
     document.getElementById("modalBody").innerHTML = bodyHtml;
     ov.classList.add("open");
   }
@@ -96,35 +100,32 @@
   };
 
   // ==================== File Icons & Sorting ====================
-  function fileIcon(it) {
+  function fileIconName(it) {
     if (it.dir) {
-      if (it.name === "Vault") return "🔐";
-      if (it.name === "Projects") return "⚡";
-      if (it.name === "Download") return "📥";
-      if (it.name === "DCIM") return "🖼";
-      if (it.link) return "🔗";
-      return "📁";
+      if (it.name === "Vault") return "lock";
+      if (it.name === "Projects") return "code";
+      if (it.name === "Download") return "download";
+      if (it.name === "DCIM") return "file-image";
+      if (it.link) return "link";
+      return "folder";
     }
     const n = it.name.toLowerCase();
-    if (n.endsWith(".pmtv")) return "🔒";
-    if (n.endsWith(".apk")) return "📦";
-    if (n.endsWith(".zip") || n.endsWith(".jar") || n.endsWith(".tar") || n.endsWith(".gz") || n.endsWith(".7z")) return "🗜";
-    if (n.endsWith(".db") || n.endsWith(".sqlite") || n.endsWith(".sqlite3")) return "🗄";
-    if (n.endsWith(".py")) return "🐍";
-    if (n.endsWith(".js") || n.endsWith(".ts")) return "🟨";
-    if (n.endsWith(".html") || n.endsWith(".htm")) return "🌐";
-    if (n.endsWith(".css") || n.endsWith(".scss")) return "🎨";
-    if (n.endsWith(".java") || n.endsWith(".kt")) return "☕";
-    if (n.endsWith(".c") || n.endsWith(".cpp") || n.endsWith(".h") || n.endsWith(".rs") || n.endsWith(".go")) return "⚙";
-    if (n.endsWith(".sh") || n.endsWith(".bash")) return "💻";
-    if (n.endsWith(".smali") || n.endsWith(".dex") || n.endsWith(".so")) return "🧬";
-    if (n.endsWith(".json") || n.endsWith(".xml") || n.endsWith(".yml") || n.endsWith(".yaml") || n.endsWith(".prop")) return "📋";
-    if (n.endsWith(".png") || n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".webp") || n.endsWith(".gif") || n.endsWith(".svg")) return "🖼";
-    if (n.endsWith(".mp3") || n.endsWith(".wav") || n.endsWith(".ogg") || n.endsWith(".flac")) return "🎵";
-    if (n.endsWith(".mp4") || n.endsWith(".mkv") || n.endsWith(".webm")) return "🎬";
-    if (n.endsWith(".md") || n.endsWith(".txt")) return "📝";
-    return "📄";
+    if (n.endsWith(".pmtv")) return "vault-file";
+    if (n.endsWith(".apk")) return "apk";
+    if (n.endsWith(".zip") || n.endsWith(".jar") || n.endsWith(".tar") || n.endsWith(".gz") || n.endsWith(".7z")) return "archive";
+    if (n.endsWith(".db") || n.endsWith(".sqlite") || n.endsWith(".sqlite3")) return "database";
+    if (n.endsWith(".html") || n.endsWith(".htm")) return "web";
+    if (n.endsWith(".sh") || n.endsWith(".bash")) return "script";
+    if (n.endsWith(".smali") || n.endsWith(".dex") || n.endsWith(".so") || n.endsWith(".bin") || n.endsWith(".elf")) return "binary";
+    if (n.endsWith(".json") || n.endsWith(".xml") || n.endsWith(".yml") || n.endsWith(".yaml") || n.endsWith(".prop") || n.endsWith(".ini") || n.endsWith(".conf")) return "config";
+    if (/\.(py|js|ts|jsx|tsx|css|scss|java|kt|c|cpp|h|hpp|rs|go|cs|lua|php|rb|sql)$/.test(n)) return "file-code";
+    if (/\.(png|jpg|jpeg|webp|gif|svg|bmp|ico)$/.test(n)) return "file-image";
+    if (/\.(mp3|wav|ogg|flac|m4a|aac|opus)$/.test(n)) return "file-audio";
+    if (/\.(mp4|mkv|webm|mov|avi)$/.test(n)) return "file-video";
+    if (/\.(md|txt|log|csv)$/.test(n)) return "file-text";
+    return "file";
   }
+  function fileIcon(it) { return ic(fileIconName(it), 15); }
 
   function sortItems(items) {
     const dir = state.sortAsc ? 1 : -1;
@@ -226,23 +227,23 @@
 
     let html = "";
     if (pane.path !== "/") {
-      html += `<div class="f-row up-row" data-up="1"><span class="f-ico">↩</span><div class="f-main"><div class="f-name">..</div><div class="f-sub">На уровень выше</div></div></div>`;
+      html += `<div class="f-row up-row is-dir" data-up="1"><span class="f-ico">${ic("arrow-up", 14)}</span><div class="f-main"><div class="f-name">..</div><div class="f-sub">Вверх</div></div></div>`;
     }
     for (const it of visible) {
       const sel = pane.selected.has(it.path);
       const isPriv = privSet.has(it.path);
       html +=
-        `<div class="f-row${sel ? " sel" : ""}${it.hidden ? " dot" : ""}" data-path="${esc(it.path)}">` +
-        `<button class="f-chk" data-chk="${esc(it.path)}" aria-label="Выбрать">${sel ? "✓" : ""}</button>` +
+        `<div class="f-row${it.dir ? " is-dir" : ""}${sel ? " sel" : ""}${it.hidden ? " dot" : ""}" data-path="${esc(it.path)}">` +
+        `<button class="f-chk" data-chk="${esc(it.path)}" aria-label="Выбрать">${sel ? ic("check", 10) : ""}</button>` +
         `<span class="f-ico">${fileIcon(it)}</span>` +
         `<div class="f-main">` +
-        `<div class="f-name">${esc(it.name)}${it.link ? ` <span class="muted">→ ${esc(it.target)}</span>` : ""}${isPriv ? ' <span class="priv-tag">скрыт</span>' : ""}</div>` +
+        `<div class="f-name">${esc(it.name)}${it.link ? ` <span class="muted">-&gt; ${esc(it.target)}</span>` : ""}${isPriv ? '<span class="priv-tag">hidden</span>' : ""}</div>` +
         `<div class="f-sub"><span>${it.dir ? "DIR" : TOOLS.humanSize(it.size)}</span>` +
-        `<span class="mono">${esc((it.perms || "").slice(0, 10))}</span>` +
+        `<span class="mono hide-split">${esc((it.perms || "").slice(0, 10))}</span>` +
         (it.owner ? `<span class="mono hide-xs">${esc(it.owner)}</span>` : "") +
         `<span class="hide-xs">${esc(fmtDate(it))}</span></div>` +
         `</div>` +
-        `<button class="f-more" data-more="${esc(it.path)}" title="Действия">⋮</button>` +
+        `<button class="f-more" data-more="${esc(it.path)}" title="Действия" aria-label="Действия">${ic("more", 13)}</button>` +
         `</div>`;
     }
     if (!visible.length && pane.path === "/") html = `<div class="empty-msg">Пустая папка</div>`;
@@ -335,7 +336,7 @@
   }
 
   async function openImagePreview(item) {
-    openModal(`🖼 ${item.name}`, `<div class="muted">Загрузка изображения…</div>`);
+    openModal(item.name, `<div class="muted">Загрузка изображения…</div>`);
     try {
       const r = await B.call("readFileBase64", { path: item.path });
       const ext = item.name.split(".").pop().toLowerCase();
@@ -349,30 +350,31 @@
     const otherPath = state.panes[other].path;
     const isPriv = (SEC.getConfig().privatePaths || []).includes(item.path);
     const acts = [
-      !item.dir && ["edit", "⚡ Открыть в IDE (код)"],
-      !item.dir && ["hex", "🔢 HEX-редактор"],
-      !item.dir && item.name.toLowerCase().endsWith(".apk") && ["apk", "📦 APK / AXML / DEX Inspector"],
-      !item.dir && /\.(zip|apk|jar)$/i.test(item.name) && ["zip", "🗜 Просмотр архива"],
-      !item.dir && ["sql", "🗄 Открыть как SQLite БД"],
-      ["copy", `📋 Копировать → Панель ${other}`],
-      ["move", `✂ Переместить → Панель ${other}`],
-      ["rename", "✏ Переименовать"],
-      ["zipmake", "🗜 Запаковать в ZIP"],
-      !item.dir && ["vault", item.name.endsWith(".pmtv") ? "🔓 Расшифровать (AES-256)" : "🔐 Зашифровать (AES-256)"],
-      !item.dir && ["diff", "🔀 Сравнить (Code Diff)"],
-      !item.dir && ["hash", "#️⃣ Хеши (MD5 / SHA-256 / CRC32)"],
-      ["chmod", "🔑 Права (chmod / chown / SELinux)"],
-      ["hide", isPriv ? "👁 Убрать из скрытых" : "🙈 Скрыть из списка (приватный)"],
-      ["copypath", "📎 Копировать путь"],
-      item.dir && ["disk", "🗺 Анализ размера папки"],
-      item.dir && ["term", ">_ Открыть в терминале"],
-      item.dir && ["bookmark", "⭐ В закладки"],
-      ["delete", "🗑 Удалить"],
+      !item.dir && ["edit", "code", "Открыть в редакторе"],
+      !item.dir && ["hex", "binary", "HEX-редактор"],
+      !item.dir && item.name.toLowerCase().endsWith(".apk") && ["apk", "apk", "APK / DEX Inspector"],
+      !item.dir && /\.(zip|apk|jar)$/i.test(item.name) && ["zip", "archive", "Просмотр архива"],
+      !item.dir && ["sql", "database", "Открыть как SQLite"],
+      ["copy", "copy", `Копировать в ${other}`],
+      ["move", "move", `Переместить в ${other}`],
+      ["rename", "edit", "Переименовать"],
+      ["zipmake", "archive", "Запаковать в ZIP"],
+      !item.dir && ["vault", item.name.endsWith(".pmtv") ? "unlock" : "lock", item.name.endsWith(".pmtv") ? "Расшифровать AES-256" : "Зашифровать AES-256"],
+      !item.dir && ["diff", "diff", "Сравнить (Diff)"],
+      !item.dir && ["hash", "hash", "Хеш-суммы"],
+      ["chmod", "key", "Права / SELinux"],
+      ["hide", isPriv ? "eye" : "eye-off", isPriv ? "Показать в списке" : "Скрыть из списка"],
+      ["copypath", "link", "Копировать путь"],
+      item.dir && ["disk", "disk", "Размер папки"],
+      item.dir && ["term", "terminal", "Открыть в шелле"],
+      item.dir && ["bookmark", "bookmark", "В закладки"],
+      ["delete", "trash", "Удалить"],
     ].filter(Boolean);
 
-    openModal(`${fileIcon(item)} ${item.name}`,
+    openModal(item.name,
       `<div class="mono sm muted" style="word-break:break-all;margin-bottom:10px">${esc(item.path)} · ${item.dir?"DIR":TOOLS.humanSize(item.size)} · ${esc(item.perms||"")}</div>` +
-      `<div class="act-grid">${acts.map(([id, lbl]) => `<button class="act-btn${id==="delete"?" danger":""}" data-ia="${id}">${lbl}</button>`).join("")}</div>`
+      `<div class="act-grid">${acts.map(([id, icn, lbl]) => `<button class="act-btn${id==="delete"?" danger":""}" data-ia="${id}">${ic(icn, 14)}<span>${lbl}</span></button>`).join("")}</div>`,
+      fileIconName(item)
     );
     document.querySelectorAll("[data-ia]").forEach((b) => {
       b.onclick = async () => {
@@ -389,12 +391,12 @@
           if (id === "chmod") return TOOLS.openChmod(uiApi, item);
           if (id === "disk") return TOOLS.openDiskUsage(uiApi, item.path);
           if (id === "diff") return TOOLS.openCodeDiff(uiApi, item.path, "");
-          if (id === "copypath") { B.copyText(item.path); return toast("📎 Путь скопирован"); }
+          if (id === "copypath") { B.copyText(item.path); return toast("Путь скопирован"); }
           if (id === "bookmark") {
-            state.bookmarks.push({ label: "⭐ " + item.name, path: item.path });
+            state.bookmarks.push({ ic: "bookmark", label: item.name, path: item.path });
             saveBookmarks();
             renderBookmarks();
-            return toast("⭐ Добавлено в закладки");
+            return toast("Добавлено в закладки");
           }
           if (id === "term") {
             state.termCwd = item.path;
@@ -404,11 +406,11 @@
           if (id === "hide") {
             const added = SEC.togglePrivatePath(item.path);
             renderPane("A"); renderPane("B");
-            return toast(added ? "🙈 Скрыто! Показать можно в «Стиль → Приватность»" : "👁 Снова отображается");
+            return toast(added ? "Скрыто (Стиль -> Приватность)" : "Отображается");
           }
           if (id === "copy" || id === "move") {
             await B.call(id, { paths: [item.path], dstDir: otherPath });
-            toast(id === "copy" ? `✓ Скопировано в ${other}` : `✓ Перемещено в ${other}`);
+            toast(id === "copy" ? `Скопировано в ${other}` : `Перемещено в ${other}`);
             return uiApi.refreshPanels();
           }
           if (id === "rename") {
@@ -416,7 +418,7 @@
               if (!nv || nv === item.name) return;
               const par = item.path.slice(0, item.path.lastIndexOf("/")) || "/";
               await B.call("rename", { src: item.path, dst: (par === "/" ? "" : par) + "/" + nv });
-              toast("✓ Переименовано");
+              toast("Переименовано");
               uiApi.refreshPanels();
             });
             return;
@@ -424,13 +426,13 @@
           if (id === "zipmake") {
             const out = item.path + ".zip";
             await B.call("createZip", { paths: [item.path], outPath: out });
-            toast("🗜 Создан: " + out.split("/").pop());
+            toast("Создан: " + out.split("/").pop());
             return uiApi.refreshPanels();
           }
           if (id === "delete") {
             confirmBox(`Удалить «${item.name}»?`, `Путь: ${item.path}`, async () => {
               await B.call("delete", { paths: [item.path] });
-              toast("🗑 Удалено");
+              toast("Удалено");
               uiApi.refreshPanels();
             });
           }
@@ -488,7 +490,7 @@
       state.activeTabId = tab.id;
       setView("ide");
       renderIde();
-      if (r.truncated) toast("⚠️ Файл обрезан до 2 MB (используйте HEX-редактор)");
+      if (r.truncated) toast("Файл обрезан до 2 MB (откройте в HEX)");
       if (jumpLine) jumpToLine(jumpLine);
     } catch (e) { toast("Не удалось открыть: " + e.message); }
   }
@@ -523,8 +525,8 @@
     bar.innerHTML = state.tabs.map((t) =>
       `<div class="ide-tab${t.id === state.activeTabId ? " active" : ""}" data-tid="${t.id}">` +
       `<span>${t.dirty ? "● " : ""}${esc(t.title)}</span>` +
-      `<button class="tab-x" data-tx="${t.id}">×</button></div>`
-    ).join("") + `<button class="ide-tab-add" id="btnIdeNewTab" title="Новый файл / шаблон">＋</button>`;
+      `<button class="tab-x" data-tx="${t.id}" aria-label="Закрыть">${ic("close", 11)}</button></div>`
+    ).join("") + `<button class="ide-tab-add" id="btnIdeNewTab" title="Новый файл" aria-label="Новый файл">${ic("plus", 13)}</button>`;
 
     bar.querySelectorAll("[data-tid]").forEach((el) => {
       el.onclick = (e) => {
@@ -610,14 +612,14 @@
       const r = await B.call("writeFile", { path: tab.path, content: tab.content, encoding: tab.encoding, backup: state.ideBackup });
       tab.orig = tab.content; tab.dirty = false;
       renderIde();
-      toast(`💾 Сохранено (${TOOLS.humanSize(r.bytes)})${r.viaRoot ? " [ROOT]" : ""}`);
+      toast(`Сохранено (${TOOLS.humanSize(r.bytes)})${r.viaRoot ? " [ROOT]" : ""}`);
       uiApi.refreshPanels();
     } catch (e) { toast("Ошибка сохранения: " + e.message); }
   }
 
   function openTemplatePicker() {
     const dir = state.panes[state.activePane].path;
-    openModal("✨ Новый файл / шаблон проекта",
+    openModal("Новый файл / шаблон",
       `<div class="muted sm" style="margin-bottom:8px">Папка: <code class="mono">${esc(dir)}</code></div>` +
       `<div class="tpl-grid">${S.TEMPLATES.map((t) =>
         `<button class="tpl-card" data-tpl="${t.id}"><strong>${esc(t.label)}</strong><span class="mono sm muted">.${t.ext} · ${t.lang}</span></button>`
@@ -638,7 +640,7 @@
           state.activeTabId = tab.id;
           setView("ide");
           renderIde();
-          toast("✨ Шаблон создан — нажмите 💾 для записи на диск");
+          toast("Шаблон создан — нажмите «Сохр.»");
         });
       };
     });
@@ -648,7 +650,7 @@
     const tab = getActiveTab();
     if (!tab) return;
     if (tab.lang === "html" || tab.title.endsWith(".svg")) {
-      openModal(`🌐 Live Preview: ${tab.title}`,
+      openModal(`Preview: ${tab.title}`,
         `<iframe id="livePreviewFrame" sandbox="allow-scripts" style="width:100%;height:62vh;border:1px solid var(--border);border-radius:10px;background:#fff"></iframe>`
       );
       document.getElementById("livePreviewFrame").srcdoc = tab.content;
@@ -659,7 +661,7 @@
         .replace(/^### (.+)$/gm, "<h3>$1</h3>").replace(/^## (.+)$/gm, "<h2>$1</h2>").replace(/^# (.+)$/gm, "<h1>$1</h1>")
         .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>")
         .replace(/^- (.+)$/gm, "<li>$1</li>").replace(/\n/g, "<br>");
-      openModal(`📝 Preview: ${tab.title}`, `<div class="sub-box" style="line-height:1.6">${mdHtml}</div>`);
+      openModal(`Preview: ${tab.title}`, `<div class="sub-box" style="line-height:1.6">${mdHtml}</div>`);
       return;
     }
     if (tab.lang === "javascript") {
@@ -744,26 +746,26 @@
     if (!el) return;
     const curDir = state.panes[state.activePane].path;
     const cards = [
-      { id: "grep", ico: "🔍", name: "Поиск & Grep", desc: "Поиск файлов и RegExp-поиск текста внутри кода", tag: "Pro" },
-      { id: "diff_file", ico: "🔀", name: "Code Diff", desc: "Построчное сравнение файлов как в VS Code", tag: "LCS" },
-      { id: "diff_dir", ico: "⇄", name: "Folder Diff / Sync", desc: "Сравнение и синхронизация панелей A и B", tag: "New" },
-      { id: "disk", ico: "🗺", name: "Disk Treemap", desc: "Визуальная карта занятого места на диске", tag: "Нет в MT" },
-      { id: "dups", ico: "👯", name: "Поиск дубликатов", desc: "Находит копии файлов по SHA-256 и чистит", tag: "Нет в MT" },
-      { id: "wifi", ico: "📡", name: "Wi-Fi File Server", desc: "Обмен файлами с ПК/iPhone в браузере + PIN", tag: "Нет в MT" },
-      { id: "apps", ico: "📱", name: "App Manager", desc: "APK pull, freeze/unfreeze, очистка кэша, /data", tag: "Root" },
-      { id: "apk", ico: "📦", name: "APK / DEX Inspector", desc: "AXML → XML, подпись SHA-256, поиск строк DEX", tag: "MT+" },
-      { id: "sqlite", ico: "🗄", name: "SQLite Studio", desc: "Таблицы и SQL-запросы (вкл. /data/data под Root)", tag: "Root" },
-      { id: "hex", ico: "🔢", name: "HEX-редактор", desc: "Просмотр, magic bytes и бинарные патчи", tag: "Low-level" },
-      { id: "vault", ico: "🔐", name: "AES-256 Сейф", desc: "Шифрование файлов в .pmtv (GCM + PBKDF2)", tag: "Privacy" },
-      { id: "sysmon", ico: "📊", name: "System Monitor", desc: "RAM, CPU, батарея, df -h, процессы & kill -9", tag: "Root" },
-      { id: "logcat", ico: "📜", name: "Live Logcat", desc: "Системные логи Android с фильтром уровней", tag: "Dev" },
-      { id: "getprop", ico: "⚙", name: "getprop / props", desc: "Поиск по всем системным свойствам Android", tag: "System" },
-      { id: "rename", ico: "✏", name: "RegExp Rename", desc: "Пакетное переименование выделенных файлов", tag: "Batch" },
-      { id: "remount", ico: "💾", name: "Remount RW", desc: "Перемонтировать /system, /vendor или / в RW", tag: "Root" },
+      { id: "grep", ico: "search", name: "Поиск и Grep", desc: "Поиск файлов и RegExp по содержимому", tag: "grep" },
+      { id: "diff_file", ico: "diff", name: "Code Diff", desc: "Построчное сравнение двух файлов", tag: "lcs" },
+      { id: "diff_dir", ico: "sync", name: "Folder Diff", desc: "Сравнение и синхронизация папок A / B", tag: "sync" },
+      { id: "disk", ico: "disk", name: "Анализ диска", desc: "Карта занятого места и размеры папок", tag: "disk" },
+      { id: "dups", ico: "duplicates", name: "Дубликаты", desc: "Поиск копий файлов по SHA-256", tag: "sha256" },
+      { id: "wifi", ico: "wifi", name: "Wi-Fi сервер", desc: "Локальный HTTP обмен файлами с PIN", tag: "http" },
+      { id: "apps", ico: "apps", name: "Приложения", desc: "Извлечение APK, freeze, кэш, /data", tag: "root" },
+      { id: "apk", ico: "apk", name: "APK Inspector", desc: "AXML, подпись SHA-256, строки DEX", tag: "apk" },
+      { id: "sqlite", ico: "database", name: "SQLite", desc: "Таблицы и SQL-запросы (Root-staging)", tag: "sql" },
+      { id: "hex", ico: "binary", name: "HEX-редактор", desc: "Байты, magic header и патчи", tag: "hex" },
+      { id: "vault", ico: "lock", name: "AES-256 Сейф", desc: "Шифрование .pmtv (GCM + PBKDF2)", tag: "aes" },
+      { id: "sysmon", ico: "cpu", name: "Монитор системы", desc: "RAM, CPU, батарея, df, процессы", tag: "sys" },
+      { id: "logcat", ico: "log", name: "Logcat", desc: "Системные логи Android с фильтром", tag: "log" },
+      { id: "getprop", ico: "config", name: "getprop", desc: "Системные свойства Android", tag: "prop" },
+      { id: "rename", ico: "rename", name: "Batch Rename", desc: "Массовое переименование по RegExp", tag: "batch" },
+      { id: "remount", ico: "storage", name: "Remount RW", desc: "Перемонтировать /system, /vendor, /", tag: "root" },
     ];
     el.innerHTML = cards.map((c) =>
       `<button class="hub-card" data-hub="${c.id}">` +
-      `<div class="hub-top"><span class="hub-ico">${c.ico}</span><span class="hub-tag">${esc(c.tag)}</span></div>` +
+      `<div class="hub-top"><span class="hub-ico">${ic(c.ico, 16)}</span><span class="hub-tag">${esc(c.tag)}</span></div>` +
       `<div class="hub-name">${esc(c.name)}</div>` +
       `<div class="hub-desc">${esc(c.desc)}</div></button>`
     ).join("");
@@ -795,7 +797,7 @@
           return TOOLS.openBatchRename(uiApi, selItems.length ? selItems : p.items.slice(0, 10));
         }
         if (id === "remount") {
-          openModal("💾 Remount RW / RO (Root)",
+          openModal("Remount RW / RO",
             `<div class="chip-row" style="margin-bottom:10px">${["/", "/system", "/vendor", "/product"].map((mp) => `<button class="chip" data-rmp="${mp}">${mp}</button>`).join("")}</div>` +
             `<input id="rmPath" class="inp mono" value="/system">` +
             `<div class="btn-row" style="margin-top:10px"><button class="btn primary" id="rmRw">Mount RW (запись)</button><button class="btn ghost" id="rmRo">Mount RO (чтение)</button></div>`
@@ -817,79 +819,93 @@
     const oc = UPD.loadCfg();
     const cfg = window.PSPWLK_CONFIG || {};
 
+    const packMeta = IC ? IC.META : { id: "pspwlk-mono-line", name: "pspwlkMT Mono Line", version: "1.1.0" };
+    const packCount = IC ? IC.list().length : 0;
+
     const themeCards = T.THEMES.map((tm) =>
       `<button class="th-card${tc.theme === tm.id ? " active" : ""}" data-set-th="${tm.id}">` +
-      `<div class="th-dots">${tm.colors.map((c) => `<span style="background:${c}"></span>`).join("")}</div>` +
-      `<div class="th-name">${tm.emoji} ${esc(tm.name)}</div>` +
+      `<div class="th-head">${ic(tm.icon, 16)}<div class="th-dots">${tm.colors.map((c) => `<span style="background:${c}"></span>`).join("")}</div></div>` +
+      `<div class="th-name">${esc(tm.name)}</div>` +
       `<div class="th-short">${esc(tm.short)}</div>` +
-      `<div class="th-perk">${tm.perkIcon} ${esc(tm.perkDesc)}</div></button>`
+      `<div class="th-perk">${ic(tm.perkIcon, 11)}<span>${esc(tm.perkDesc)}</span></div></button>`
     ).join("");
 
     el.innerHTML =
       `<section class="st-sec">` +
-      `<h3>🎨 Темы и вайб-эффекты</h3>` +
+      `<h3>${ic("theme", 15)}<span>Темы и прозрачность</span></h3>` +
       `<div class="th-grid">${themeCards}</div>` +
       `<div class="sliders-grid">` +
-      `<label>Интенсивность частиц <span id="vFx">${Math.round(tc.fxIntensity * 100)}%</span><input type=range id="sFx" min=0 max=1.5 step=0.1 value="${tc.fxIntensity}"></label>` +
-      `<label>Плотность стекла <span id="vGl">${Math.round(tc.glassOpacity * 100)}%</span><input type=range id="sGl" min=0.45 max=0.95 step=0.05 value="${tc.glassOpacity}"></label>` +
-      `<label>Размер шрифта <span id="vFs">${tc.fontSize}px</span><input type=range id="sFs" min=11 max=17 step=1 value="${tc.fontSize}"></label>` +
-      `<label>Скругление углов <span id="vRd">${tc.radius}px</span><input type=range id="sRd" min=4 max=20 step=2 value="${tc.radius}"></label>` +
+      `<label>Плотность карточек <span id="vGl">${Math.round(tc.glassOpacity * 100)}%</span><input type=range id="sGl" min=0.15 max=0.90 step=0.05 value="${tc.glassOpacity}"></label>` +
+      `<label>Интенсивность фона <span id="vFx">${Math.round(tc.fxIntensity * 100)}%</span><input type=range id="sFx" min=0 max=1.5 step=0.1 value="${tc.fxIntensity}"></label>` +
+      `<label>Размер шрифта <span id="vFs">${tc.fontSize}px</span><input type=range id="sFs" min=11 max=16 step=0.5 value="${tc.fontSize}"></label>` +
+      `<label>Скругление углов <span id="vRd">${tc.radius}px</span><input type=range id="sRd" min=2 max=18 step=2 value="${tc.radius}"></label>` +
       `</div>` +
       `<div class="chip-row" style="margin-top:10px">` +
-      `<label class="radio-chip"><input type=checkbox id="cCrt" ${tc.crtLines?"checked":""}> CRT-линии (Hacker)</label>` +
-      `<label class="radio-chip"><input type=checkbox id="cGar" ${tc.garland?"checked":""}> Гирлянда (Новый год)</label>` +
-      `<label class="radio-chip"><input type=checkbox id="cSnd" ${tc.soundClicks?"checked":""}> Звуки мех. клавиш</label>` +
-      `<label class="radio-chip"><input type=checkbox id="cRed" ${tc.reduceMotion?"checked":""}> Откл. анимации</label>` +
+      `<label class="radio-chip"><input type=checkbox id="cCrt" ${tc.crtLines?"checked":""}> CRT-линии (Terminal)</label>` +
+      `<label class="radio-chip"><input type=checkbox id="cGar" ${tc.garland?"checked":""}> Гирлянда (Frost)</label>` +
+      `<label class="radio-chip"><input type=checkbox id="cSnd" ${tc.soundClicks?"checked":""}> Звук клавиш</label>` +
+      `<label class="radio-chip"><input type=checkbox id="cRed" ${tc.reduceMotion?"checked":""}> Без анимаций</label>` +
       `</div></section>` +
 
       `<section class="st-sec">` +
-      `<h3>🛡️ Приватность, скрытие и блокировка</h3>` +
-      `<div class="tool-meta" style="margin-bottom:10px">` +
-      `<span class="pill ${sc.enabled?"ok":"warn"}">${sc.enabled ? "🔒 Защита ВКЛ (" + (sc.mode === "calculator" ? "Калькулятор" : "PIN") + ")" : "🔓 Защита ВЫКЛ"}</span>` +
-      `<span class="pill">Скрытых путей: ${sc.privatePaths.length}</span>` +
+      `<h3>${ic("pack", 15)}<span>Ресурспак кнопок</span></h3>` +
+      `<div class="tool-meta">` +
+      `<span class="pill accent">${esc(packMeta.name)}</span>` +
+      `<span class="pill">${packCount} SVG · 24x24 · stroke 1.65</span>` +
+      `<span class="pill">currentColor / без цветов</span>` +
+      `</div>` +
+      `<div class="muted sm" style="margin-bottom:8px">Встроенный монохромный ресурспак (<code>assets/icons/*.svg</code>, <code>sprite.svg</code>, <code>pack.json</code>).</div>` +
+      `<button class="btn sm" id="btnOpenIconPack">${ic("grid", 13)}<span>Открыть все иконки (${packCount})</span></button>` +
+      `</section>` +
+
+      `<section class="st-sec">` +
+      `<h3>${ic("shield", 15)}<span>Приватность и блокировка</span></h3>` +
+      `<div class="tool-meta" style="margin-bottom:8px">` +
+      `<span class="pill ${sc.enabled?"ok":"warn"}">${sc.enabled ? "ВКЛ (" + (sc.mode === "calculator" ? "Калькулятор" : "PIN") + ")" : "ВЫКЛ"}</span>` +
+      `<span class="pill">Скрыто: ${sc.privatePaths.length}</span>` +
       `</div>` +
       `<div class="field-row">` +
-      `<select id="secMode" class="inp sm" style="max-width:210px"><option value="calculator" ${sc.mode==="calculator"?"selected":""}>🧮 Маскировка: Калькулятор</option><option value="pin" ${sc.mode==="pin"?"selected":""}>🔐 Обычный PIN / пароль</option></select>` +
+      `<select id="secMode" class="inp sm" style="max-width:210px"><option value="calculator" ${sc.mode==="calculator"?"selected":""}>Маскировка: Калькулятор</option><option value="pin" ${sc.mode==="pin"?"selected":""}>Обычный PIN / пароль</option></select>` +
       `<input id="secPin" class="inp sm" type="password" placeholder="Новый PIN (мин. 4)">` +
       `<button class="btn primary sm" id="btnSetPin">${sc.enabled ? "Сменить PIN" : "Включить"}</button>` +
-      (sc.enabled ? `<button class="btn ghost sm" id="btnLockTest">🔒 Заблокировать</button><button class="btn danger sm" id="btnOffPin">Выкл</button>` : "") +
+      (sc.enabled ? `<button class="btn ghost sm" id="btnLockTest">${ic("lock", 12)}<span>Блок</span></button><button class="btn danger sm" id="btnOffPin">Выкл</button>` : "") +
       `</div>` +
-      `<div class="muted sm" style="margin:6px 0 10px">В режиме <strong>«Калькулятор»</strong> посторонний увидит обычный работающий калькулятор. Чтобы войти в <code>pspwlkMT</code>, введите свой цифровой PIN и нажмите <code>=</code>.</div>` +
+      `<div class="muted sm" style="margin:6px 0 8px">В режиме «Калькулятор» отображается рабочий калькулятор. Введите цифровой PIN и нажмите <code>=</code> для входа.</div>` +
       `<div class="chip-row">` +
-      `<label class="radio-chip"><input type=checkbox id="cAutoLock" ${sc.autoLockBg?"checked":""}> Автоблок при сворачивании</label>` +
-      `<label class="radio-chip"><input type=checkbox id="cFlagSec" ${sc.flagSecure?"checked":""}> Блок скриншотов (FLAG_SECURE)</label>` +
-      `<label class="radio-chip"><input type=checkbox id="cDot" ${sc.showHiddenDot?"checked":""}> Показывать .dot файлы</label>` +
-      `<label class="radio-chip"><input type=checkbox id="cPriv" ${sc.showPrivatePaths?"checked":""}> Показывать скрытые папки</label>` +
+      `<label class="radio-chip"><input type=checkbox id="cAutoLock" ${sc.autoLockBg?"checked":""}> Автоблок в фоне</label>` +
+      `<label class="radio-chip"><input type=checkbox id="cFlagSec" ${sc.flagSecure?"checked":""}> Запрет скриншотов</label>` +
+      `<label class="radio-chip"><input type=checkbox id="cDot" ${sc.showHiddenDot?"checked":""}> Показывать .dot</label>` +
+      `<label class="radio-chip"><input type=checkbox id="cPriv" ${sc.showPrivatePaths?"checked":""}> Показывать скрытые</label>` +
       `</div>` +
       (sc.privatePaths.length ? `<div class="sub-box" style="margin-top:8px"><div class="sm muted">Скрытые пути:</div>${sc.privatePaths.map((p) => `<div class="dup-line"><span class="mono sm">${esc(p)}</span><button class="btn xs ghost" data-unhide="${esc(p)}">Показать</button></div>`).join("")}</div>` : "") +
       `</section>` +
 
       `<section class="st-sec">` +
-      `<h3>⚡ Автообновления прямо внутри APK (In-App OTA)</h3>` +
-      `<div class="tool-meta" style="margin-bottom:10px">` +
-      `<span class="pill accent">Версия: v${esc(cfg.version)} (code ${cfg.versionCode})</span>` +
-      `<span class="pill">Native APK: v${esc(window.__PSPWLK_NATIVE_VERSION__)} (${window.__PSPWLK_NATIVE_CODE__})</span>` +
-      (window.__PSPWLK_OTA_ACTIVE__ ? '<span class="pill ok">OTA активен ✓</span>' : "") +
+      `<h3>${ic("update", 15)}<span>Обновления (In-App OTA)</span></h3>` +
+      `<div class="tool-meta" style="margin-bottom:8px">` +
+      `<span class="pill accent">v${esc(cfg.version)} (code ${cfg.versionCode})</span>` +
+      `<span class="pill">APK: v${esc(window.__PSPWLK_NATIVE_VERSION__)} (${window.__PSPWLK_NATIVE_CODE__})</span>` +
+      (window.__PSPWLK_OTA_ACTIVE__ ? '<span class="pill ok">OTA active</span>' : "") +
       `</div>` +
       `<div class="field-row">` +
       `<div class="field"><label>GitHub Repo</label><input id="otaRepo" class="inp mono sm" value="${esc(oc.repo)}"></div>` +
       `<div class="field"><label>Ветка</label><input id="otaBranch" class="inp mono sm" value="${esc(oc.branch)}"></div>` +
       `</div>` +
-      `<div class="field" style="margin-top:8px"><label>GitHub Read-Only Token (только для приватного репо — хранится локально на телефоне)</label>` +
-      `<input id="otaTok" class="inp mono sm" type="password" value="${esc(oc.token)}" placeholder="github_pat_... (необязательно для публичного репо)"></div>` +
+      `<div class="field" style="margin-top:7px"><label>GitHub Read-Only Token (для приватного репо, хранится локально)</label>` +
+      `<input id="otaTok" class="inp mono sm" type="password" value="${esc(oc.token)}" placeholder="github_pat_..."></div>` +
       `<div class="chip-row" style="margin:8px 0">` +
       `<label class="radio-chip"><input type=checkbox id="cOtaAuto" ${oc.autoCheck?"checked":""}> Автопроверка при запуске</label>` +
-      `<label class="radio-chip"><input type=checkbox id="cOtaRoot" ${oc.preferRootInstall?"checked":""}> Ставить APK через Root (pm install -r)</label>` +
+      `<label class="radio-chip"><input type=checkbox id="cOtaRoot" ${oc.preferRootInstall?"checked":""}> Установка через Root (pm install -r)</label>` +
       `</div>` +
       `<div class="btn-row">` +
-      `<button class="btn ghost" id="btnOtaSave">💾 Сохранить</button>` +
-      `<button class="btn primary" id="btnOtaCheck">🔄 Проверить обновления</button>` +
-      (window.__PSPWLK_OTA_ACTIVE__ ? `<button class="btn danger" id="btnOtaReset">↩ Откатить OTA</button>` : "") +
+      `<button class="btn ghost" id="btnOtaSave">${ic("save", 13)}<span>Сохранить</span></button>` +
+      `<button class="btn primary" id="btnOtaCheck">${ic("update", 13)}<span>Проверить</span></button>` +
+      (window.__PSPWLK_OTA_ACTIVE__ ? `<button class="btn danger" id="btnOtaReset">Откатить OTA</button>` : "") +
       `</div>` +
       `<div id="otaStatusBox" style="margin-top:10px"></div>` +
       `</section>` +
 
-      (!B.isNative ? `<section class="st-sec"><h3>🧪 Веб-превью</h3><button class="btn ghost" id="btnResetDemo">↻ Сбросить демо-файлы</button></section>` : "");
+      (!B.isNative ? `<section class="st-sec"><h3>${ic("info", 15)}<span>Веб-превью</span></h3><button class="btn ghost sm" id="btnResetDemo">${ic("refresh", 13)}<span>Сбросить демо-файлы</span></button></section>` : "");
 
     // Theme events
     el.querySelectorAll("[data-set-th]").forEach((b) => {
@@ -897,7 +913,7 @@
         const meta = T.setTheme(b.dataset.setTh);
         syncTopbarThemePerk();
         renderSettingsStudio();
-        toast(`${meta.emoji} Тема: ${meta.name}`);
+        toast(`Тема: ${meta.name}`);
       };
     });
     const bindSlider = (id, key, labelId, fmt, rebuild) => {
@@ -916,12 +932,39 @@
     document.getElementById("cGar").onchange = (e) => T.saveConfig({ garland: e.target.checked });
     document.getElementById("cSnd").onchange = (e) => T.saveConfig({ soundClicks: e.target.checked });
     document.getElementById("cRed").onchange = (e) => { T.saveConfig({ reduceMotion: e.target.checked }); T.rebuildParticles(); };
+    const bp = document.getElementById("btnOpenIconPack");
+    if (bp && IC) bp.onclick = () => {
+      const all = IC.list();
+      const cats = ["all", ...Array.from(new Set(all.map((x) => x.category)))];
+      const renderPack = (cat) => {
+        const items = cat === "all" ? all : all.filter((x) => x.category === cat);
+        document.getElementById("pkGrid").innerHTML = items.map((x) =>
+          `<button type="button" class="pack-item" data-pk="${esc(x.name)}" title="${esc(x.name)}">${ic(x.name, 20)}<span>${esc(x.name)}</span></button>`
+        ).join("");
+        document.querySelectorAll("[data-pk]").forEach((b) => {
+          b.onclick = () => { B.copyText(b.dataset.pk); toast(`icons/${b.dataset.pk}.svg`); };
+        });
+      };
+      openModal(`Ресурспак: ${IC.META.name} (${all.length})`,
+        `<div class="chip-row" id="pkCats">${cats.map((c) => `<button type="button" class="chip${c==="all"?" active":""}" data-pcat="${c}">${c}</button>`).join("")}</div>` +
+        `<div id="pkGrid" class="pack-grid"></div>`,
+        "pack"
+      );
+      document.querySelectorAll("[data-pcat]").forEach((b) => {
+        b.onclick = () => {
+          document.querySelectorAll("[data-pcat]").forEach((x) => x.classList.remove("active"));
+          b.classList.add("active");
+          renderPack(b.dataset.pcat);
+        };
+      });
+      renderPack("all");
+    };
 
     // Security events
     document.getElementById("btnSetPin").onclick = () => {
       try {
         SEC.setPin(document.getElementById("secPin").value, document.getElementById("secMode").value);
-        toast("🔒 PIN-защита сохранена!");
+        toast("PIN сохранён");
         syncLockBtn();
         renderSettingsStudio();
       } catch (e) { toast(e.message); }
@@ -931,12 +974,12 @@
     const boff = document.getElementById("btnOffPin");
     if (boff) boff.onclick = () => {
       promptText("Введите текущий PIN для отключения", "", (cur) => {
-        try { SEC.disablePin(cur); toast("🔓 Защита отключена"); syncLockBtn(); renderSettingsStudio(); }
+        try { SEC.disablePin(cur); toast("Защита отключена"); syncLockBtn(); renderSettingsStudio(); }
         catch (e) { toast(e.message); }
       });
     };
     document.getElementById("cAutoLock").onchange = (e) => SEC.saveConfig({ autoLockBg: e.target.checked });
-    document.getElementById("cFlagSec").onchange = (e) => { SEC.saveConfig({ flagSecure: e.target.checked }); toast(e.target.checked ? "🛡 Скриншоты заблокированы" : "Скриншоты разрешены"); };
+    document.getElementById("cFlagSec").onchange = (e) => { SEC.saveConfig({ flagSecure: e.target.checked }); toast(e.target.checked ? "Скриншоты заблокированы" : "Скриншоты разрешены"); };
     document.getElementById("cDot").onchange = (e) => { SEC.saveConfig({ showHiddenDot: e.target.checked }); renderPane("A"); renderPane("B"); };
     document.getElementById("cPriv").onchange = (e) => { SEC.saveConfig({ showPrivatePaths: e.target.checked }); renderPane("A"); renderPane("B"); };
     el.querySelectorAll("[data-unhide]").forEach((b) => {
@@ -951,12 +994,12 @@
       autoCheck: document.getElementById("cOtaAuto").checked,
       preferRootInstall: document.getElementById("cOtaRoot").checked,
     });
-    document.getElementById("btnOtaSave").onclick = () => { saveOta(); toast("✓ Настройки OTA сохранены"); };
+    document.getElementById("btnOtaSave").onclick = () => { saveOta(); toast("Настройки OTA сохранены"); };
     document.getElementById("btnOtaCheck").onclick = () => { saveOta(); runUpdateCheck(false, document.getElementById("otaStatusBox")); };
     const bor = document.getElementById("btnOtaReset");
-    if (bor) bor.onclick = async () => { await UPD.clearOtaCache(); toast("↩ Откат к встроенной версии APK…"); setTimeout(() => location.reload(), 400); };
+    if (bor) bor.onclick = async () => { await UPD.clearOtaCache(); toast("Откат к встроенной версии..."); setTimeout(() => location.reload(), 400); };
     const brd = document.getElementById("btnResetDemo");
-    if (brd) brd.onclick = () => { B.resetDemoVfs(); uiApi.refreshPanels(); toast("↻ Демо-файлы сброшены"); };
+    if (brd) brd.onclick = () => { B.resetDemoVfs(); uiApi.refreshPanels(); toast("Демо-файлы сброшены"); };
   }
 
   async function runUpdateCheck(silent, boxEl) {
@@ -968,23 +1011,23 @@
       const dot = document.getElementById("otaBadgeDot");
       if (dot) dot.style.display = p.hasUpdate ? "block" : "none";
       if (!p.hasUpdate) {
-        if (boxEl) boxEl.innerHTML = `<div class="ok-box">✓ У вас актуальная версия <strong>v${esc(p.latestName || window.PSPWLK_CONFIG.version)}</strong> (code ${p.curCode}).</div>`;
+        if (boxEl) boxEl.innerHTML = `<div class="ok-box">Актуальная версия: <strong>v${esc(p.latestName || window.PSPWLK_CONFIG.version)}</strong> (code ${p.curCode}).</div>`;
         return;
       }
       const html =
         `<div class="sub-box" style="border-color:var(--accent)">` +
-        `<div style="font-weight:700;font-size:14px">🚀 Доступно обновление: v${esc(p.latestName)} (code ${p.latestCode})</div>` +
+        `<div style="font-weight:700;font-size:14px">Доступно обновление: v${esc(p.latestName)} (code ${p.latestCode})</div>` +
         `<div class="muted sm" style="margin:6px 0">${esc(p.changelog || "Новые улучшения и исправления.")}</div>` +
-        `<div class="tool-meta"><span class="pill accent">${p.canHotOta ? "⚡ Мгновенный Hot OTA (" + TOOLS.humanSize(p.otaSize) + ")" : "📦 Полный APK (" + TOOLS.humanSize(p.apkSize) + ")"}</span></div>` +
+        `<div class="tool-meta"><span class="pill accent">${p.canHotOta ? "Hot OTA (" + TOOLS.humanSize(p.otaSize) + ")" : "APK (" + TOOLS.humanSize(p.apkSize) + ")"}</span></div>` +
         `<div id="otaProgWrap" style="display:none;margin:8px 0"><div class="prog-track"><div id="otaProgFill" class="prog-fill" style="width:0%"></div></div><div id="otaProgLbl" class="mono sm muted" style="margin-top:4px"></div></div>` +
-        `<div class="btn-row" style="margin-top:8px"><button class="btn primary" id="btnDoUpdate">${p.canHotOta ? "⚡ Обновить прямо сейчас (OTA)" : "📦 Скачать и установить внутри APK"}</button></div>` +
+        `<div class="btn-row" style="margin-top:8px"><button class="btn primary" id="btnDoUpdate">${p.canHotOta ? "Обновить (OTA)" : "Скачать и установить APK"}</button></div>` +
         `</div>`;
       if (boxEl) {
         boxEl.innerHTML = html;
       } else if (!silent) {
-        openModal("🚀 Обновление pspwlkMT", html);
+        openModal("Обновление pspwlkMT", html);
       } else {
-        toast(`🚀 Доступна v${p.latestName} — нажмите 🔄`);
+        toast(`Доступна v${p.latestName}`);
         return;
       }
       const btn = document.getElementById("btnDoUpdate");
@@ -1034,28 +1077,29 @@
     const tc = T.getConfig();
     const perkBtn = document.getElementById("btnThemePerk");
     if (perkBtn) {
-      perkBtn.textContent = `${meta.perkIcon} ${meta.perkLabel}`;
-      perkBtn.title = meta.perkDesc;
       const on = (meta.id === "vibe" && tc.lofiPlaying) || (meta.id === "hacker" && tc.soundClicks);
+      const pIcon = meta.id === "vibe" ? (tc.lofiPlaying ? "audio-on" : "audio-off") : meta.perkIcon;
+      perkBtn.innerHTML = `${ic(pIcon, 14)}<span>${esc(meta.perkLabel)}</span>`;
+      perkBtn.title = meta.perkDesc;
       perkBtn.classList.toggle("active", on);
     }
     const thBtn = document.getElementById("btnQuickTheme");
-    if (thBtn) thBtn.textContent = meta.emoji;
+    if (thBtn) thBtn.innerHTML = ic(meta.icon || "theme", 15);
   }
 
   function syncLockBtn() {
     const b = document.getElementById("btnLockNow");
     if (!b) return;
     const sc = SEC.getConfig();
-    b.textContent = sc.enabled ? (sc.mode === "calculator" ? "🧮" : "🔒") : "🔓";
-    b.title = sc.enabled ? "Мгновенно заблокировать" : "Включить PIN / Калькулятор";
+    b.innerHTML = ic(sc.enabled ? (sc.mode === "calculator" ? "calc" : "lock") : "unlock", 15);
+    b.title = sc.enabled ? "Заблокировать" : "Настроить блокировку";
   }
 
   function renderBookmarks() {
     const bar = document.getElementById("bmBar");
     if (!bar) return;
     bar.innerHTML = state.bookmarks.map((bm) =>
-      `<button class="bm-chip" data-bm="${esc(bm.path)}">${esc(bm.label)}</button>`
+      `<button class="bm-chip" data-bm="${esc(bm.path)}">${bm.ic ? ic(bm.ic, 11) : ""}<span>${esc(bm.label)}</span></button>`
     ).join("");
     bar.querySelectorAll("[data-bm]").forEach((b) => {
       b.onclick = () => navigate(state.activePane, b.dataset.bm);
@@ -1074,7 +1118,7 @@
       const trBtn = document.getElementById("btnTermRoot");
       if (trBtn) trBtn.classList.toggle("active", state.termRoot);
       if (force) {
-        toast(r.root ? `✓ Root получен (${r.suInfo})` : "Root недоступен (работа в User-режиме)");
+        toast(r.root ? `Root получен (${r.suInfo})` : "Root недоступен (работа в User-режиме)");
         uiApi.refreshPanels();
       }
     } catch (_) {
@@ -1085,26 +1129,28 @@
 
   function openQuickThemePopup() {
     const cur = T.getConfig().theme;
-    openModal("🎨 Выберите стиль pspwlkMT",
+    openModal("Тема оформления",
       `<div class="th-grid">${T.THEMES.map((tm) =>
         `<button class="th-card${cur === tm.id ? " active" : ""}" data-qt="${tm.id}">` +
-        `<div class="th-dots">${tm.colors.map((c) => `<span style="background:${c}"></span>`).join("")}</div>` +
-        `<div class="th-name">${tm.emoji} ${esc(tm.name)}</div>` +
+        `<div class="th-head">${ic(tm.icon, 16)}<div class="th-dots">${tm.colors.map((c) => `<span style="background:${c}"></span>`).join("")}</div></div>` +
+        `<div class="th-name">${esc(tm.name)}</div>` +
         `<div class="th-short">${esc(tm.short)}</div></button>`
-      ).join("")}</div>`
+      ).join("")}</div>`,
+      "theme"
     );
     document.querySelectorAll("[data-qt]").forEach((b) => {
       b.onclick = () => {
         const meta = T.setTheme(b.dataset.qt);
         syncTopbarThemePerk();
         closeModal();
-        toast(`${meta.emoji} ${meta.name}`);
+        toast(`Тема: ${meta.name}`);
       };
     });
   }
 
   // ==================== Bind Everything & Boot ====================
   function boot() {
+    if (IC) IC.mountAll();
     T.init();
     SEC.init(() => {});
 
@@ -1163,13 +1209,14 @@
     document.getElementById("btnSplitToggle").onclick = () => { state.splitMode = !state.splitMode; syncPaneActiveStyle(); };
     document.getElementById("btnNewItem").onclick = () => {
       const dir = state.panes[state.activePane].path;
-      openModal("➕ Создать в " + dir,
+      openModal("Создать в " + dir,
         `<div class="act-grid">` +
-        `<button class="act-btn" id="mkDirBtn">📁 Новая папка</button>` +
-        `<button class="act-btn" id="mkFileBtn">📄 Пустой файл</button>` +
-        `<button class="act-btn" id="mkTplBtn">⚡ Файл кода из шаблона</button>` +
-        `<button class="act-btn" id="mkSymBtn">🔗 Симлинк (ln -s)</button>` +
-        `</div>`
+        `<button class="act-btn" id="mkDirBtn">${ic("folder-plus", 14)}<span>Новая папка</span></button>` +
+        `<button class="act-btn" id="mkFileBtn">${ic("file-plus", 14)}<span>Пустой файл</span></button>` +
+        `<button class="act-btn" id="mkTplBtn">${ic("file-code", 14)}<span>Из шаблона</span></button>` +
+        `<button class="act-btn" id="mkSymBtn">${ic("link", 14)}<span>Симлинк (ln -s)</span></button>` +
+        `</div>`,
+        "plus"
       );
       document.getElementById("mkDirBtn").onclick = () => promptText("Имя папки", "new_folder", async (n) => {
         if (!n) return;
@@ -1200,13 +1247,23 @@
     };
     document.getElementById("btnSortDir").onclick = () => {
       state.sortAsc = !state.sortAsc;
-      document.getElementById("btnSortDir").textContent = state.sortAsc ? "↑" : "↓";
+      document.getElementById("btnSortDir").innerHTML = ic(state.sortAsc ? "arrow-up" : "arrow-down", 13);
       renderPane("A"); renderPane("B");
     };
 
     ["A", "B"].forEach((pid) => {
       document.getElementById("up" + pid).onclick = () => goUp(pid);
       document.getElementById("ref" + pid).onclick = () => loadPane(pid);
+      const fb = document.getElementById("fltBtn" + pid);
+      const fw = document.getElementById("fltWrap" + pid);
+      if (fb && fw) fb.onclick = () => {
+        const show = fw.style.display === "none";
+        fw.style.display = show ? "block" : "none";
+        fb.classList.toggle("active", show);
+        const inp = document.getElementById("flt" + pid);
+        if (show && inp) inp.focus();
+        else if (!show && inp && inp.value) { inp.value = ""; state.panes[pid].filter = ""; renderPane(pid); }
+      };
       document.getElementById("all" + pid).onclick = () => {
         const p = state.panes[pid];
         const vis = p.items.filter((it) => !SEC.isPathHidden(it.path));
@@ -1227,13 +1284,13 @@
     // Multi-selection actions bar
     const selPaths = () => Array.from(state.panes[state.activePane].selected);
     const otherDir = () => state.panes[state.activePane === "A" ? "B" : "A"].path;
-    document.getElementById("selCopy").onclick = async () => { await B.call("copy", { paths: selPaths(), dstDir: otherDir() }); toast("✓ Скопировано"); uiApi.refreshPanels(); };
-    document.getElementById("selMove").onclick = async () => { await B.call("move", { paths: selPaths(), dstDir: otherDir() }); toast("✓ Перемещено"); uiApi.refreshPanels(); };
+    document.getElementById("selCopy").onclick = async () => { await B.call("copy", { paths: selPaths(), dstDir: otherDir() }); toast("Скопировано"); uiApi.refreshPanels(); };
+    document.getElementById("selMove").onclick = async () => { await B.call("move", { paths: selPaths(), dstDir: otherDir() }); toast("Перемещено"); uiApi.refreshPanels(); };
     document.getElementById("selZip").onclick = () => promptText("Имя архива", "bundle.zip", async (nm) => {
       if (!nm) return;
       const d = state.panes[state.activePane].path;
       await B.call("createZip", { paths: selPaths(), outPath: (d === "/" ? "" : d) + "/" + nm });
-      toast("🗜 Архив создан"); uiApi.refreshPanels();
+      toast("Архив создан"); uiApi.refreshPanels();
     });
     document.getElementById("selRen").onclick = () => {
       const p = state.panes[state.activePane];
@@ -1243,7 +1300,7 @@
       const list = selPaths();
       confirmBox(`Удалить выбранные (${list.length})?`, list.slice(0, 5).join("\n"), async () => {
         await B.call("delete", { paths: list });
-        toast("🗑 Удалено: " + list.length); uiApi.refreshPanels();
+        toast("Удалено: " + list.length); uiApi.refreshPanels();
       });
     };
     document.getElementById("selClr").onclick = () => {
@@ -1337,7 +1394,7 @@
         tab.content = S.formatCode(tab.content, tab.lang);
         tab.dirty = tab.content !== tab.orig;
         renderIde();
-        toast("✨ Код отформатирован");
+        toast("Код отформатирован");
       } catch (e) { toast("Ошибка форматирования: " + e.message); }
     };
     document.getElementById("btnIdeWrap").onclick = () => {
@@ -1371,8 +1428,8 @@
       const diff = TOOLS.computeDiff(tab.orig, tab.content);
       const html = diff.filter((d) => d.type !== "eq").length
         ? diff.map((d) => `<div class="diff-ln ${d.type}"><span class="dl-n">${d.aLine}</span><span class="dl-n">${d.bLine}</span><span class="dl-s">${d.type==="add"?"+":d.type==="del"?"−":" "}</span><span class="dl-t">${esc(d.text)}</span></div>`).join("")
-        : '<div class="ok-box">✓ Нет несохранённых изменений</div>';
-      openModal(`🔀 Изменения: ${tab.title}`, `<div class="diff-box">${html}</div>`);
+        : '<div class="ok-box">Нет несохранённых изменений</div>';
+      openModal(`Изменения: ${tab.title}`, `<div class="diff-box">${html}</div>`, "diff");
     };
     document.getElementById("btnIdeEmptyNew").onclick = openTemplatePicker;
 
@@ -1418,13 +1475,7 @@
       if (window.innerWidth >= 900 && !state.splitMode) { state.splitMode = true; syncPaneActiveStyle(); }
     });
 
-    // Prompt first-run PIN setup (optional — user can skip or pick Calculator decoy!)
-    if (!SEC.isLocked()) {
-      SEC.showFirstRunPinPrompt((mode) => {
-        syncLockBtn();
-        if (mode) toast(mode === "calculator" ? "🧮 Маскировка «Калькулятор» включена!" : "🔐 PIN-защита включена!");
-      });
-    }
+    // PIN / Calculator lock is configured on demand in Settings (no intrusive startup popup)
 
     // Silent OTA check on startup
     if (UPD.loadCfg().autoCheck) {

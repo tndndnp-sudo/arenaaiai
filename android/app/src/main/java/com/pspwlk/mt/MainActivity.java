@@ -50,10 +50,10 @@ public class MainActivity extends Activity {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         }
 
-        applySystemBars("#090B14", false);
+        applySystemBars("#0A0A0C", false);
 
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.parseColor("#090B14"));
+        webView.setBackgroundColor(Color.parseColor("#0A0A0C"));
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
         WebSettings ws = webView.getSettings();

@@ -1,0 +1,467 @@
+{
+  "id": "pspwlk-mono-line",
+  "name": "pspwlkMT Mono Line",
+  "version": "1.1.0",
+  "style": "monochrome-stroke",
+  "grid": 24,
+  "strokeWidth": 1.65,
+  "colorless": true,
+  "count": 91,
+  "icons": [
+    {
+      "name": "alert",
+      "category": "status",
+      "file": "icons/alert.svg"
+    },
+    {
+      "name": "apk",
+      "category": "files",
+      "file": "icons/apk.svg"
+    },
+    {
+      "name": "apps",
+      "category": "tools",
+      "file": "icons/apps.svg"
+    },
+    {
+      "name": "archive",
+      "category": "files",
+      "file": "icons/archive.svg"
+    },
+    {
+      "name": "arrow-down",
+      "category": "action",
+      "file": "icons/arrow-down.svg"
+    },
+    {
+      "name": "arrow-left",
+      "category": "action",
+      "file": "icons/arrow-left.svg"
+    },
+    {
+      "name": "arrow-right",
+      "category": "action",
+      "file": "icons/arrow-right.svg"
+    },
+    {
+      "name": "arrow-up",
+      "category": "action",
+      "file": "icons/arrow-up.svg"
+    },
+    {
+      "name": "audio-off",
+      "category": "theme",
+      "file": "icons/audio-off.svg"
+    },
+    {
+      "name": "audio-on",
+      "category": "theme",
+      "file": "icons/audio-on.svg"
+    },
+    {
+      "name": "backspace",
+      "category": "action",
+      "file": "icons/backspace.svg"
+    },
+    {
+      "name": "binary",
+      "category": "files",
+      "file": "icons/binary.svg"
+    },
+    {
+      "name": "bookmark",
+      "category": "action",
+      "file": "icons/bookmark.svg"
+    },
+    {
+      "name": "brand",
+      "category": "nav",
+      "file": "icons/brand.svg"
+    },
+    {
+      "name": "calc",
+      "category": "security",
+      "file": "icons/calc.svg"
+    },
+    {
+      "name": "check",
+      "category": "action",
+      "file": "icons/check.svg"
+    },
+    {
+      "name": "check-all",
+      "category": "action",
+      "file": "icons/check-all.svg"
+    },
+    {
+      "name": "clear",
+      "category": "action",
+      "file": "icons/clear.svg"
+    },
+    {
+      "name": "clock",
+      "category": "theme",
+      "file": "icons/clock.svg"
+    },
+    {
+      "name": "close",
+      "category": "action",
+      "file": "icons/close.svg"
+    },
+    {
+      "name": "code",
+      "category": "nav",
+      "file": "icons/code.svg"
+    },
+    {
+      "name": "config",
+      "category": "files",
+      "file": "icons/config.svg"
+    },
+    {
+      "name": "copy",
+      "category": "action",
+      "file": "icons/copy.svg"
+    },
+    {
+      "name": "cpu",
+      "category": "tools",
+      "file": "icons/cpu.svg"
+    },
+    {
+      "name": "database",
+      "category": "files",
+      "file": "icons/database.svg"
+    },
+    {
+      "name": "diff",
+      "category": "action",
+      "file": "icons/diff.svg"
+    },
+    {
+      "name": "disk",
+      "category": "tools",
+      "file": "icons/disk.svg"
+    },
+    {
+      "name": "download",
+      "category": "action",
+      "file": "icons/download.svg"
+    },
+    {
+      "name": "duplicates",
+      "category": "tools",
+      "file": "icons/duplicates.svg"
+    },
+    {
+      "name": "edit",
+      "category": "action",
+      "file": "icons/edit.svg"
+    },
+    {
+      "name": "eye",
+      "category": "action",
+      "file": "icons/eye.svg"
+    },
+    {
+      "name": "eye-off",
+      "category": "action",
+      "file": "icons/eye-off.svg"
+    },
+    {
+      "name": "file",
+      "category": "files",
+      "file": "icons/file.svg"
+    },
+    {
+      "name": "file-audio",
+      "category": "files",
+      "file": "icons/file-audio.svg"
+    },
+    {
+      "name": "file-code",
+      "category": "files",
+      "file": "icons/file-code.svg"
+    },
+    {
+      "name": "file-image",
+      "category": "files",
+      "file": "icons/file-image.svg"
+    },
+    {
+      "name": "file-plus",
+      "category": "files",
+      "file": "icons/file-plus.svg"
+    },
+    {
+      "name": "file-text",
+      "category": "files",
+      "file": "icons/file-text.svg"
+    },
+    {
+      "name": "file-video",
+      "category": "files",
+      "file": "icons/file-video.svg"
+    },
+    {
+      "name": "filter",
+      "category": "action",
+      "file": "icons/filter.svg"
+    },
+    {
+      "name": "folder",
+      "category": "files",
+      "file": "icons/folder.svg"
+    },
+    {
+      "name": "folder-open",
+      "category": "files",
+      "file": "icons/folder-open.svg"
+    },
+    {
+      "name": "folder-plus",
+      "category": "files",
+      "file": "icons/folder-plus.svg"
+    },
+    {
+      "name": "format",
+      "category": "action",
+      "file": "icons/format.svg"
+    },
+    {
+      "name": "goto",
+      "category": "action",
+      "file": "icons/goto.svg"
+    },
+    {
+      "name": "grid",
+      "category": "nav",
+      "file": "icons/grid.svg"
+    },
+    {
+      "name": "hash",
+      "category": "tools",
+      "file": "icons/hash.svg"
+    },
+    {
+      "name": "home",
+      "category": "tools",
+      "file": "icons/home.svg"
+    },
+    {
+      "name": "info",
+      "category": "status",
+      "file": "icons/info.svg"
+    },
+    {
+      "name": "key",
+      "category": "security",
+      "file": "icons/key.svg"
+    },
+    {
+      "name": "keyboard",
+      "category": "theme",
+      "file": "icons/keyboard.svg"
+    },
+    {
+      "name": "link",
+      "category": "files",
+      "file": "icons/link.svg"
+    },
+    {
+      "name": "lock",
+      "category": "security",
+      "file": "icons/lock.svg"
+    },
+    {
+      "name": "log",
+      "category": "tools",
+      "file": "icons/log.svg"
+    },
+    {
+      "name": "more",
+      "category": "action",
+      "file": "icons/more.svg"
+    },
+    {
+      "name": "move",
+      "category": "action",
+      "file": "icons/move.svg"
+    },
+    {
+      "name": "pack",
+      "category": "theme",
+      "file": "icons/pack.svg"
+    },
+    {
+      "name": "play",
+      "category": "action",
+      "file": "icons/play.svg"
+    },
+    {
+      "name": "plus",
+      "category": "action",
+      "file": "icons/plus.svg"
+    },
+    {
+      "name": "refresh",
+      "category": "action",
+      "file": "icons/refresh.svg"
+    },
+    {
+      "name": "rename",
+      "category": "tools",
+      "file": "icons/rename.svg"
+    },
+    {
+      "name": "root",
+      "category": "tools",
+      "file": "icons/root.svg"
+    },
+    {
+      "name": "save",
+      "category": "action",
+      "file": "icons/save.svg"
+    },
+    {
+      "name": "script",
+      "category": "files",
+      "file": "icons/script.svg"
+    },
+    {
+      "name": "search",
+      "category": "action",
+      "file": "icons/search.svg"
+    },
+    {
+      "name": "shield",
+      "category": "security",
+      "file": "icons/shield.svg"
+    },
+    {
+      "name": "single-pane",
+      "category": "nav",
+      "file": "icons/single-pane.svg"
+    },
+    {
+      "name": "sliders",
+      "category": "nav",
+      "file": "icons/sliders.svg"
+    },
+    {
+      "name": "sort",
+      "category": "action",
+      "file": "icons/sort.svg"
+    },
+    {
+      "name": "spark",
+      "category": "theme",
+      "file": "icons/spark.svg"
+    },
+    {
+      "name": "split",
+      "category": "nav",
+      "file": "icons/split.svg"
+    },
+    {
+      "name": "stop",
+      "category": "action",
+      "file": "icons/stop.svg"
+    },
+    {
+      "name": "storage",
+      "category": "tools",
+      "file": "icons/storage.svg"
+    },
+    {
+      "name": "sync",
+      "category": "tools",
+      "file": "icons/sync.svg"
+    },
+    {
+      "name": "terminal",
+      "category": "nav",
+      "file": "icons/terminal.svg"
+    },
+    {
+      "name": "theme",
+      "category": "theme",
+      "file": "icons/theme.svg"
+    },
+    {
+      "name": "theme-hacker",
+      "category": "theme",
+      "file": "icons/theme-hacker.svg"
+    },
+    {
+      "name": "theme-halloween",
+      "category": "theme",
+      "file": "icons/theme-halloween.svg"
+    },
+    {
+      "name": "theme-newyear",
+      "category": "theme",
+      "file": "icons/theme-newyear.svg"
+    },
+    {
+      "name": "theme-oled",
+      "category": "theme",
+      "file": "icons/theme-oled.svg"
+    },
+    {
+      "name": "theme-sakura",
+      "category": "theme",
+      "file": "icons/theme-sakura.svg"
+    },
+    {
+      "name": "theme-vibe",
+      "category": "theme",
+      "file": "icons/theme-vibe.svg"
+    },
+    {
+      "name": "trash",
+      "category": "action",
+      "file": "icons/trash.svg"
+    },
+    {
+      "name": "unlock",
+      "category": "security",
+      "file": "icons/unlock.svg"
+    },
+    {
+      "name": "update",
+      "category": "action",
+      "file": "icons/update.svg"
+    },
+    {
+      "name": "upload",
+      "category": "action",
+      "file": "icons/upload.svg"
+    },
+    {
+      "name": "vault-file",
+      "category": "files",
+      "file": "icons/vault-file.svg"
+    },
+    {
+      "name": "web",
+      "category": "files",
+      "file": "icons/web.svg"
+    },
+    {
+      "name": "wifi",
+      "category": "tools",
+      "file": "icons/wifi.svg"
+    },
+    {
+      "name": "wind",
+      "category": "theme",
+      "file": "icons/wind.svg"
+    },
+    {
+      "name": "wrap",
+      "category": "action",
+      "file": "icons/wrap.svg"
+    }
+  ]
+}

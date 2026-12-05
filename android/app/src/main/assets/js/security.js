@@ -204,7 +204,7 @@
         `<div class="calc-display" id="calcDisp">0</div>` +
         `<div class="calc-grid">` +
         `<button class="ck fn" data-ck="C">AC</button>` +
-        `<button class="ck fn" data-ck="BS">⌫</button>` +
+        `<button class="ck fn" data-ck="BS" aria-label="Удалить">${root.PspwlkIcons ? root.PspwlkIcons.svg("backspace", 20) : "DEL"}</button>` +
         `<button class="ck fn" data-ck="%">%</button>` +
         `<button class="ck op" data-ck="÷">÷</button>` +
         `<button class="ck" data-ck="7">7</button><button class="ck" data-ck="8">8</button><button class="ck" data-ck="9">9</button><button class="ck op" data-ck="×">×</button>` +
@@ -257,14 +257,14 @@
     // Standard PIN / Password sleek glass lock screen
     el.innerHTML =
       `<div class="lock-card">` +
-      `<div class="lock-icon">🔐</div>` +
+      `<div class="lock-icon">${root.PspwlkIcons ? root.PspwlkIcons.svg("lock", 28) : ""}</div>` +
       `<div class="lock-brand">pspwlkMT</div>` +
       `<div class="lock-sub">Введите PIN или пароль для доступа к файлам</div>` +
       `<input id="lockPinInput" class="lock-inp" type="password" placeholder="••••" autocomplete="off" autofocus>` +
       `<div id="lockErr" class="lock-err"></div>` +
       `<button id="btnLockUnlock" class="btn primary full">Разблокировать</button>` +
       `<div class="lock-numpad">` +
-      ["1","2","3","4","5","6","7","8","9","C","0","⌫"].map((d) => `<button type="button" class="np-btn" data-np="${d}">${d}</button>`).join("") +
+      ["1","2","3","4","5","6","7","8","9","C","0","BS"].map((d) => `<button type="button" class="np-btn" data-np="${d}">${d === "BS" ? (root.PspwlkIcons ? root.PspwlkIcons.svg("backspace", 17) : "DEL") : d}</button>`).join("") +
       `</div></div>`;
     const inp = el.querySelector("#lockPinInput");
     const err = el.querySelector("#lockErr");
@@ -286,7 +286,7 @@
         const d = b.dataset.np;
         if (window.PspwlkThemes) window.PspwlkThemes.playKeyClick();
         if (d === "C") inp.value = "";
-        else if (d === "⌫") inp.value = inp.value.slice(0, -1);
+        else if (d === "BS") inp.value = inp.value.slice(0, -1);
         else inp.value += d;
         err.textContent = "";
       });
@@ -301,12 +301,12 @@
     el.classList.add("open");
     el.innerHTML =
       `<div class="lock-card" style="max-width:390px">` +
-      `<div class="lock-icon">🛡️</div>` +
+      `<div class="lock-icon">${root.PspwlkIcons ? root.PspwlkIcons.svg("shield", 28) : ""}</div>` +
       `<div class="lock-brand">Защита pspwlkMT</div>` +
-      `<div class="lock-sub">Задайте PIN, чтобы никто не мог открыть ваши файлы. Можно включить маскировку под рабочий <strong>Калькулятор</strong> (ввод PIN + <code>=</code>).</div>` +
+      `<div class="lock-sub">Задайте PIN, чтобы ограничить доступ к файлам. Можно включить маскировку под рабочий <strong>Калькулятор</strong> (ввод PIN + <code>=</code>).</div>` +
       `<div class="field-row" style="margin:10px 0 6px">` +
-      `<label class="radio-chip"><input type="radio" name="obMode" value="calculator" checked> 🧮 Калькулятор</label>` +
-      `<label class="radio-chip"><input type="radio" name="obMode" value="pin"> 🔐 Обычный PIN</label>` +
+      `<label class="radio-chip"><input type="radio" name="obMode" value="calculator" checked> ${root.PspwlkIcons ? root.PspwlkIcons.svg("calc", 13) : ""} Калькулятор</label>` +
+      `<label class="radio-chip"><input type="radio" name="obMode" value="pin"> ${root.PspwlkIcons ? root.PspwlkIcons.svg("lock", 13) : ""} Обычный PIN</label>` +
       `</div>` +
       `<input id="obPin1" class="lock-inp" type="password" inputmode="numeric" placeholder="Новый PIN (мин. 4 символа)">` +
       `<input id="obPin2" class="lock-inp" type="password" inputmode="numeric" placeholder="Повторите PIN" style="margin-top:8px">` +

@@ -878,8 +878,8 @@
       } catch (_) {}
     }
 
-    // Explicit npm query: "npm install axios", "npm vite" (/latest is compact ~5 KB!)
-    const npmM = q.match(/\b(?:npm\s+(?:install|i)|npmjs)\s+(@?[a-z0-9._/-]{2,64})\b/i);
+    // Explicit npm query: "npm install axios", "npm vite", "npmjs zod" (/latest is compact ~5 KB!)
+    const npmM = q.match(/\b(?:npm\s+(?:install|i)|npmjs|npm)\s+(@?[a-z0-9._/-]{2,64})\b/i);
     if (npmM) {
       const pkg = npmM[1].toLowerCase();
       const encPkg = encodeURIComponent(pkg).replace("%2F", "/");
@@ -1343,7 +1343,7 @@
     };
 
     // Tier 1: Fast structured open APIs in parallel
-    if (/\b(?:pip\s+install|pypi|npm\s+(?:install|i)|npmjs)\b/i.test(query)) {
+    if (/\b(?:pip\s+install|pypi|npm\s+(?:install|i)|npmjs|npm)\s+@?[a-z0-9]/i.test(query)) {
       addTask("PyPI/npm", searchPyPIOrNpm(query, abortCtrl));
     }
     if (isHowTo) {

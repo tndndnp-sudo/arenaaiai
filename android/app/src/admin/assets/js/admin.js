@@ -115,11 +115,13 @@
       }
       const m = document.getElementById("adminModal");
       if (m) m.classList.remove("open");
+      try { root.dispatchEvent(new Event("illsuion:lockchange")); } catch (_) {}
     }
 
     function hideLock() {
       unlocked = true;
       lockEl.classList.remove("open");
+      try { root.dispatchEvent(new Event("illsuion:lockchange")); } catch (_) {}
     }
 
     // Check remembered hash token (matches current expected hash so password change invalidates old sessions)
@@ -293,7 +295,9 @@
         ? db.entries.find((e) => e.id === editingCloudId)
         : null;
       const isFormOpen = Boolean(editingCloudId);
-      const localCount = ctx.getCustomKB().length;
+      const localItems = ctx.getCustomKB();
+      const localCount = localItems.length;
+      const autoLocalCount = localItems.filter((x) => x.autoLearned).length;
 
       const formHtml = isFormOpen
         ? `<div class="admin-editor">` +
@@ -331,7 +335,7 @@
         `<div class="btn-row">` +
         `<button id="btnAdmNewEntry" class="btn-primary">+ Добавить тему</button>` +
         (localCount > 0
-          ? `<button id="btnAdmPromoteLocal" class="btn-secondary">⬆ Перенести мои знания (${localCount})</button>`
+          ? `<button id="btnAdmPromoteLocal" class="btn-secondary">⬆ Перенести мои знания (${localCount}${autoLocalCount ? `, авто: ${autoLocalCount}` : ""})</button>`
           : "") +
         `<button id="btnAdmSyncPull" class="btn-secondary">🔄 Скачать с GitHub</button>` +
         `</div>` +

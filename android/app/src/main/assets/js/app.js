@@ -9,7 +9,7 @@
       edition: "user",
       isAdmin: false,
       appName: "illsuion gpt",
-      version: "2.0.0",
+      version: "2.1.0",
       defaultRepo: "tndndnp-sudo/arenaaiai",
       defaultBranch: "arena/18f50696-arenaaiai",
       defaultDbPath: "db/knowledge_base.json",
@@ -373,6 +373,8 @@
   const btnNetToggle = document.getElementById("btnNetToggle");
   const netToggleLabel = document.getElementById("netToggleLabel");
   const webLearner = window.IskraWebLearner || null;
+  let autoLearner = null;
+  let autoSnap = null;
 
   const SPARK_SVG =
     '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">' +
@@ -409,18 +411,33 @@
     }
     const brandSub = document.getElementById("brandSub");
     if (brandSub) {
-      brandSub.textContent = state.internetEnabled ? "v2.0 · Локально + Сеть" : "v2.0 · Офлайн";
+      brandSub.textContent = state.internetEnabled ? "v2.1 · Локально + Сеть" : "v2.1 · Офлайн";
     }
+    if (autoLearner) autoLearner.onEnvironmentChange();
     updateComposerHint();
   }
 
   function updateComposerHint() {
+    composerHint.classList.remove("auto-live", "auto-done");
+    if (autoSnap && autoSnap.running && autoSnap.currentActivity) {
+      composerHint.textContent = `● Фоновое обучение: ${autoSnap.currentActivity}`;
+      composerHint.classList.add("auto-live");
+      return;
+    }
+    if (autoSnap && autoSnap.flashMessage) {
+      composerHint.textContent = autoSnap.flashMessage;
+      composerHint.classList.add("auto-done");
+      return;
+    }
     if (state.mode === "gpt") {
       composerHint.textContent =
         `Режим Mini-GPT · до ${state.gptOpts.maxTokens} ток. (скользящее окно ${miniGpt.cfg.max_seq}) · /Learn_how работает`;
     } else if (state.internetEnabled) {
+      const autoHint = autoSnap && autoSnap.cfg.enabled
+        ? ` · авто-обучение вкл. (${autoSnap.autoCount})`
+        : "";
       composerHint.textContent =
-        "illsuion gpt · локальные нейросети + база GitHub + /Learn_how";
+        `illsuion gpt · нейросети + GitHub + /Learn_how${autoHint}`;
     } else {
       composerHint.textContent =
         "Офлайн-режим (сеть выключена) · база и выученные знания работают локально";
@@ -881,6 +898,16 @@
     const text = String(rawText !== undefined ? rawText : inputBox.value).trim();
     if (!text || state.generating) return;
 
+    // Quick slash command to open autonomous background learning panel
+    if (/^\/(?:auto|авто)(?:\s|$)/i.test(text) && autoLearner) {
+      if (rawText === undefined) {
+        inputBox.value = "";
+        autoResizeInput();
+      }
+      openAutoLearnModal("status");
+      return;
+    }
+
     const chat = ensureActiveChat();
     if (chat.messages.length === 0) {
       chat.title = text.length > 36 ? text.slice(0, 35) + "…" : text;
@@ -1051,6 +1078,7 @@
     let hasFollowup = false;
 
     if (pred.tier === "low" || !pred.best) {
+      const queuedAuto = Boolean(autoLearner && autoLearner.getSnapshot().cfg.useMissed && autoLearner.enqueueMissed(text));
       const suggestions = (pred.topMatches || [])
         .filter((m) => m.score >= 0.22)
         .slice(0, 3)
@@ -1061,7 +1089,10 @@
         `Я пока не знаю точного ответа на этот вопрос (уверенность **${Math.round(pred.confidence * 100)}%**, ниже порога **${Math.round(pred.thresholds.low * 100)}%**).\n\n` +
         `Чтобы я не выдумывала ответ, вы можете:\n` +
         `- Нажать **«🌐 Изучить в интернете»** ниже (или отправить \`/Learn_how\` со списком тем) — я сама скачаю, прочитаю и запомню навсегда\n` +
-        `- Или научить вручную: \`запомни: ${text} = ваш ответ\``;
+        `- Или научить вручную: \`запомни: ${text} = ваш ответ\`` +
+        (queuedAuto && state.internetEnabled && autoSnap && autoSnap.cfg.enabled
+          ? `\n\n*🧠 Вопрос также добавлен в очередь **фонового авто-обучения** — скоро я сама изучу его в сети.*`
+          : "");
     } else {
       replyText = pred.best.answer;
       if (pred.best.id === "greet_hello" && state.userName) {
@@ -1328,6 +1359,8 @@
       keywords: Array.isArray(opts.keywords) ? opts.keywords.slice(0, 18) : [],
       sources: Array.isArray(opts.sources) ? opts.sources.slice(0, 3) : [],
       learnedFromWeb: Boolean(opts.learnedFromWeb),
+      autoLearned: Boolean(opts.autoLearned),
+      autoKind: opts.autoKind ? String(opts.autoKind) : "",
       prototype: trained.prototype,
       losses: trained.losses,
       usedNeural: trained.usedNeural,
@@ -1372,7 +1405,9 @@
       const lossTxt = item.usedNeural && item.losses && item.losses.length
         ? `loss ${item.losses[0]} → ${item.losses[item.losses.length - 1]}`
         : "подсловный индекс";
-      const webTag = item.learnedFromWeb ? '<span class="learn-tag-web">WEB</span>' : "";
+      const webTag = item.autoLearned
+        ? '<span class="learn-tag-auto">АВТО</span>'
+        : (item.learnedFromWeb ? '<span class="learn-tag-web">WEB</span>' : "");
       const srcHost = item.sources && item.sources.length
         ? " · " + item.sources.map((s) => s.host || s.provider).filter(Boolean).join(", ")
         : "";
@@ -1397,6 +1432,7 @@
     state.customKB = state.customKB.filter((x) => x.id !== btn.dataset.delCustom);
     lsSet(STORAGE_KEYS.customKB, state.customKB);
     customCountBadge.textContent = String(state.customKB.length);
+    if (autoLearner) applyAutoIndicators(autoLearner.getSnapshot());
     renderCustomList();
     showToast("Удалено");
   });
@@ -1618,7 +1654,7 @@
       `• <strong>Датасет</strong>: ${ds.entries} базовых тем (${ds.topics} категорий), ${ds.train_queries} train + ${ds.val_queries} отложенных val + ${ds.ood_queries} OOD-негативов<br>` +
       `• <strong>Облачная база GitHub</strong>: версия <strong>v${(state.cloudDb && state.cloudDb.version) || 0}</strong> · тем: <strong>${(state.cloudDb && state.cloudDb.entries ? state.cloudDb.entries.length : 0)}</strong> · правок базовых: <strong>${Object.keys((state.cloudDb && state.cloudDb.overrides) || {}).length}</strong> · редакция: <strong>${APP_CFG.isAdmin ? "Admin" : "User"} v${escHtml(APP_CFG.version || "2.0.0")}</strong><br>` +
       `• <strong>OOD-фильтр</strong>: отсев неизвестных ${(enc.ood_reject_rate * 100).toFixed(1)}%, допуск своих ${(enc.in_domain_accept_rate * 100).toFixed(1)}% (порог ${enc.low_threshold})<br>` +
-      `• <strong>Интернет и /Learn_how</strong>: HTTPS-поиск и чтение страниц (Википедия, wikiHow, Stack Overflow, GitHub, PyPI/npm, веб-страницы и прямые URL) только по запросу; локально выучено: <strong>${state.customKB.length}</strong> (из сети: <strong>${state.customKB.filter((x) => x.learnedFromWeb).length}</strong>).` +
+      `• <strong>Интернет и авто-обучение</strong>: HTTPS-поиск и чтение страниц (Википедия, wikiHow, Stack Overflow, GitHub, PyPI/npm и прямые URL); локально выучено: <strong>${state.customKB.length}</strong> (из сети: <strong>${state.customKB.filter((x) => x.learnedFromWeb).length}</strong>, фоном само: <strong>${state.customKB.filter((x) => x.autoLearned).length}</strong>).` +
       `</div>` +
 
       `<div class="chart-card">` +
@@ -1843,6 +1879,365 @@
     }
   });
 
+  // ---------- Autonomous Background Web Learner UI ----------
+  let autoTab = "status"; // "status" | "settings"
+  let autoCountdownTimer = null;
+
+  function fmtTimeShort(ts) {
+    if (!ts) return "—";
+    try {
+      return new Date(ts).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function applyAutoIndicators(snap) {
+    autoSnap = snap;
+    if (!snap) return;
+    const isBusy = snap.running;
+    const isOn = snap.cfg.enabled && state.internetEnabled && snap.status !== "offline";
+    const isWarn = snap.status === "backoff";
+    const dotCls = "auto-dot" + (isBusy ? " busy" : isWarn ? " warn" : isOn ? " on" : "");
+
+    const topBtn = document.getElementById("btnAutoTop");
+    const topDot = document.getElementById("autoTopDot");
+    const topCnt = document.getElementById("autoTopCount");
+    const sideDot = document.getElementById("autoSideDot");
+    const sideCnt = document.getElementById("autoCountBadge");
+    const ticker = document.getElementById("autoSideTicker");
+
+    if (topDot) topDot.className = dotCls;
+    if (sideDot) sideDot.className = dotCls;
+    if (topCnt) topCnt.textContent = String(snap.autoCount);
+    if (sideCnt) sideCnt.textContent = String(snap.autoCount);
+    if (topBtn) {
+      topBtn.classList.toggle("active", isOn && !isBusy);
+      topBtn.classList.toggle("busy", isBusy);
+      topBtn.title = isBusy
+        ? `Фоновое обучение: ${snap.currentActivity}`
+        : isOn
+          ? `Фоновое обучение активно · выучено: ${snap.autoCount} (нажмите для настроек)`
+          : "Фоновое обучение на паузе (нажмите, чтобы включить)";
+    }
+    if (ticker) {
+      if (isBusy && snap.currentActivity) {
+        ticker.textContent = snap.currentActivity;
+        ticker.className = "auto-ticker busy";
+        ticker.style.display = "block";
+      } else if (snap.flashMessage) {
+        ticker.textContent = snap.flashMessage;
+        ticker.className = "auto-ticker";
+        ticker.style.display = "block";
+      } else if (isOn && snap.stats.lastTitle) {
+        ticker.textContent = `Последнее: ${snap.stats.lastTitle}`;
+        ticker.className = "auto-ticker";
+        ticker.style.display = "block";
+      } else {
+        ticker.style.display = "none";
+      }
+    }
+
+    updateComposerHint();
+
+    // Update countdown / live log smoothly ONLY while modal is open on "status" tab
+    const modal = document.getElementById("autoLearnModal");
+    if (modal && modal.classList.contains("open") && autoTab === "status") {
+      renderAutoLearnBody();
+    }
+  }
+
+  function renderAutoCountdown(snap) {
+    if (!snap) return "";
+    if (snap.running) return snap.currentActivity || "Ищу информацию…";
+    if (!snap.cfg.enabled) return "На паузе — включите переключатель справа";
+    if (!state.internetEnabled || snap.status === "offline") return "Ожидает включения интернета («Сеть»)";
+    if (snap.nextRunAt > Date.now()) {
+      const sec = Math.max(1, Math.ceil((snap.nextRunAt - Date.now()) / 1000));
+      const base = snap.status === "backoff" ? "Повтор после ошибки через" : "Следующая тема через";
+      return `${base} ${sec} с`;
+    }
+    return "Готово к поиску…";
+  }
+
+  function renderAutoLearnBody() {
+    if (!autoLearner) return;
+    const snap = autoLearner.getSnapshot();
+    const modal = document.getElementById("autoLearnModal");
+    if (modal) {
+      modal.querySelectorAll("[data-autotab]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.autotab === autoTab);
+      });
+    }
+    const body = document.getElementById("autoLearnBody");
+    if (!body) return;
+
+    if (autoTab === "status") {
+      const isBusy = snap.running;
+      const isOn = snap.cfg.enabled && state.internetEnabled && snap.status !== "offline";
+      const dotCls = "auto-dot" + (isBusy ? " busy" : snap.status === "backoff" ? " warn" : isOn ? " on" : "");
+      const statusTitle = isBusy
+        ? "Идёт обучение прямо сейчас"
+        : snap.cfg.enabled
+          ? (state.internetEnabled ? "Фоновое обучение активно" : "Ожидает сеть (Офлайн)")
+          : "Фоновое обучение на паузе";
+      const bytesTxt = webLearner ? webLearner.formatBytes(snap.stats.totalBytes || 0) : `${snap.stats.totalBytes || 0} B`;
+      const qTotal = snap.cfg.customQueue.length + snap.missedCount + snap.relatedCount;
+
+      const logHtml = snap.log.length === 0
+        ? `<div style="font-size:13px;color:var(--text-muted);padding:10px 0">Пока нет записей. Нажмите <strong>«Изучить тему сейчас»</strong> или просто подождите — первая тема скачается автоматически.</div>`
+        : `<div class="custom-list">` +
+          snap.log.map((it) => {
+            if (it.ok) {
+              const bStr = webLearner ? webLearner.formatBytes(it.bytes || 0) : "";
+              return (
+                `<div class="custom-card">` +
+                `<div class="custom-card-body">` +
+                `<div class="custom-card-q"><span class="learn-tag-auto">АВТО</span>${escHtml(it.title)}</div>` +
+                `<div class="custom-card-meta">${fmtTimeShort(it.ts)} · ${escHtml(it.source || "Сеть")}${bStr ? " · " + bStr : ""} · Adam ${escHtml(it.lossText || "ok")}</div>` +
+                `</div>` +
+                `<div class="card-actions">` +
+                `<button class="btn-mini-accent" data-auto-ask="${escHtml(it.query || it.title)}" title="Спросить ИИ об этой теме">Спросить</button>` +
+                `</div></div>`
+              );
+            }
+            return (
+              `<div class="custom-card card-muted">` +
+              `<div class="custom-card-body">` +
+              `<div class="custom-card-q"><span class="learn-tag-off">ПРОПУСК</span>${escHtml(it.title || "Поиск")}</div>` +
+              `<div class="custom-card-meta">${fmtTimeShort(it.ts)} · ${escHtml(it.error || "ошибка сети")}</div>` +
+              `</div></div>`
+            );
+          }).join("") +
+          `</div>`;
+
+      body.innerHTML =
+        `<div class="auto-hero">` +
+        `<div style="min-width:0">` +
+        `<div class="auto-hero-title"><span class="${dotCls}"></span><span>${statusTitle}</span></div>` +
+        `<div id="autoCountdownLine" class="auto-hero-sub">${escHtml(renderAutoCountdown(snap))}</div>` +
+        `</div>` +
+        `<label class="switch-toggle" title="Включить или поставить на паузу авто-обучение">` +
+        `<input type="checkbox" id="chkAutoMaster" ${snap.cfg.enabled ? "checked" : ""}>` +
+        `<span class="switch-slider"></span>` +
+        `</label></div>` +
+
+        `<div class="stat-grid">` +
+        `<div class="stat-card"><div class="stat-val">${snap.autoCount}/${snap.cfg.maxEntries}</div><div class="stat-lbl">В памяти</div></div>` +
+        `<div class="stat-card"><div class="stat-val">${snap.stats.totalLearned || 0}</div><div class="stat-lbl">Всего выучено</div></div>` +
+        `<div class="stat-card"><div class="stat-val">${escHtml(bytesTxt)}</div><div class="stat-lbl">Скачано</div></div>` +
+        `<div class="stat-card"><div class="stat-val">${qTotal}</div><div class="stat-lbl">В очереди</div></div>` +
+        `</div>` +
+
+        `<div class="btn-row">` +
+        `<button id="btnAutoNow" class="btn-primary" ${isBusy ? "disabled" : ""}>${isBusy ? "⏳ Ищу и обучаю…" : "⚡ Изучить тему сейчас"}</button>` +
+        (snap.log.length ? `<button id="btnAutoClearLog" class="btn-secondary">Очистить журнал</button>` : "") +
+        (snap.autoCount > 0 ? `<button id="btnAutoPurge" class="btn-secondary">Удалить авто-знания (${snap.autoCount})</button>` : "") +
+        `</div>` +
+
+        `<div class="xray-title" style="margin-top:4px">Журнал фонового обучения (последние ${snap.log.length})</div>` +
+        logHtml +
+
+        `<div class="auto-note">` +
+        `Работает автоматически по HTTPS, <strong>пока приложение открыто</strong> и включена кнопка «Сеть». ` +
+        `Ручные записи, <code>/Learn_how</code> и облачная база GitHub никогда не удаляются автоматически. ` +
+        `При сворачивании приложения или блокировке экрана Android приостанавливает таймеры для экономии батареи — обучение сразу продолжится при возврате.` +
+        `</div>`;
+
+      document.getElementById("chkAutoMaster").addEventListener("change", (ev) => {
+        if (ev.target.checked) {
+          if (!state.internetEnabled) applyInternet(true);
+          autoLearner.start(2500);
+          showToast("Фоновое авто-обучение включено");
+        } else {
+          autoLearner.pause();
+          showToast("Фоновое авто-обучение на паузе");
+        }
+      });
+
+      document.getElementById("btnAutoNow").addEventListener("click", async () => {
+        if (!state.internetEnabled) applyInternet(true);
+        const r = await autoLearner.runOneCycle({ manual: true });
+        if (r && r.ok) showToast(`Выучила: ${r.title}`);
+        else if (r && r.error && !r.aborted) showToast(r.error);
+      });
+
+      const clrLog = document.getElementById("btnAutoClearLog");
+      if (clrLog) clrLog.addEventListener("click", () => autoLearner.clearLog());
+
+      const purgeBtn = document.getElementById("btnAutoPurge");
+      if (purgeBtn) {
+        purgeBtn.addEventListener("click", () => {
+          const before = state.customKB.length;
+          state.customKB = state.customKB.filter((x) => !x.autoLearned);
+          const removed = before - state.customKB.length;
+          lsSet(STORAGE_KEYS.customKB, state.customKB);
+          customCountBadge.textContent = String(state.customKB.length);
+          applyAutoIndicators(autoLearner.getSnapshot());
+          showToast(`Удалено авто-знаний: ${removed} (ручные сохранены)`);
+        });
+      }
+
+      body.querySelectorAll("[data-auto-ask]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const q = btn.dataset.autoAsk;
+          modal.classList.remove("open");
+          stopAutoCountdown();
+          if (state.mode === "gpt") applyMode("hybrid");
+          sendMessage(q);
+        });
+      });
+      return;
+    }
+
+    // --- Tab 2: Settings & Interests ---
+    const c = snap.cfg;
+    const catHtml = Object.entries(autoLearner.CATEGORY_META).map(([key, label]) => {
+      const on = c.categories.includes(key);
+      return `<button type="button" class="cat-chip${on ? " on" : ""}" data-cat="${key}">${on ? "✓ " : ""}${escHtml(label)}</button>`;
+    }).join("");
+
+    body.innerHTML =
+      `<div class="field-grid-2">` +
+      `<div class="field"><label for="selAutoInterval">Интервал поиска</label>` +
+      `<select id="selAutoInterval" class="auto-select">` +
+      `<option value="15"${c.intervalSec === 15 ? " selected" : ""}>Каждые 15 сек (быстро)</option>` +
+      `<option value="45"${c.intervalSec === 45 ? " selected" : ""}>Каждые 45 сек (обычно)</option>` +
+      `<option value="120"${c.intervalSec === 120 ? " selected" : ""}>Каждые 2 мин (экономно)</option>` +
+      `<option value="300"${c.intervalSec === 300 ? " selected" : ""}>Каждые 5 мин (тихо)</option>` +
+      `</select></div>` +
+      `<div class="field"><label for="selAutoMax">Лимит авто-тем (старые заменяются)</label>` +
+      `<select id="selAutoMax" class="auto-select">` +
+      `<option value="50"${c.maxEntries === 50 ? " selected" : ""}>50 тем</option>` +
+      `<option value="120"${c.maxEntries === 120 ? " selected" : ""}>120 тем (по умолч.)</option>` +
+      `<option value="250"${c.maxEntries === 250 ? " selected" : ""}>250 тем</option>` +
+      `<option value="500"${c.maxEntries === 500 ? " selected" : ""}>500 тем</option>` +
+      `</select></div>` +
+      `</div>` +
+
+      `<div class="field"><label>Откуда брать темы</label>` +
+      `<div class="auto-checks">` +
+      `<label><input type="checkbox" id="chkSrcMissed" ${c.useMissed ? "checked" : ""}> Неотвеченные вопросы из чата (${snap.missedCount} в очереди)</label>` +
+      `<label><input type="checkbox" id="chkSrcCurr" ${c.useCurriculum ? "checked" : ""}> Подборка полезных тем (100+ по категориям ниже)</label>` +
+      `<label><input type="checkbox" id="chkSrcTrend" ${c.useWikiTrending ? "checked" : ""}> Популярные статьи дня в Википедии</label>` +
+      `<label><input type="checkbox" id="chkSrcRand" ${c.useWikiRandom ? "checked" : ""}> Случайные статьи Википедии (бесконечно) + связанные</label>` +
+      `<label><input type="checkbox" id="chkSrcPkg" ${c.usePackages ? "checked" : ""}> IT-библиотеки (PyPI / npm / GitHub)</label>` +
+      `<label><input type="checkbox" id="chkAutoToast" ${c.showToasts ? "checked" : ""}> Показывать уведомление после каждой выученной темы</label>` +
+      `<label><input type="checkbox" id="chkKeepAwake" ${c.keepAwake ? "checked" : ""}> Не гасить экран во время обучения (если поддерживается)</label>` +
+      `</div></div>` +
+
+      `<div class="field"><label>Интересы для подборки</label>` +
+      `<div id="autoCatChips" class="cat-chips">${catHtml}</div></div>` +
+
+      `<div class="field"><label for="txtAutoQueue">Добавить свои темы или https:// ссылки в очередь (по одной в строке)</label>` +
+      `<textarea id="txtAutoQueue" rows="3" placeholder="например:&#10;как работает блокчейн&#10;история Японии&#10;https://ru.wikipedia.org/wiki/Марс"></textarea>` +
+      `<small>Сейчас в личной очереди: <strong>${c.customQueue.length}</strong>${c.customQueue.length ? " (" + escHtml(c.customQueue.slice(0, 3).join(", ")) + (c.customQueue.length > 3 ? "…" : "") + ")" : ""} · Занято памятью localStorage: ~<strong>${snap.storageKB} КБ</strong></small></div>` +
+
+      `<div class="btn-row">` +
+      `<button id="btnAutoSaveSettings" class="btn-primary">Сохранить настройки</button>` +
+      `<button id="btnAutoResetTried" class="btn-secondary">Сбросить историю проверок (${snap.triedCount})</button>` +
+      `</div>`;
+
+    const selectedCats = new Set(c.categories);
+    document.getElementById("autoCatChips").addEventListener("click", (ev) => {
+      const chip = ev.target.closest("[data-cat]");
+      if (!chip) return;
+      const k = chip.dataset.cat;
+      if (selectedCats.has(k) && selectedCats.size > 1) selectedCats.delete(k);
+      else selectedCats.add(k);
+      const on = selectedCats.has(k);
+      chip.classList.toggle("on", on);
+      chip.textContent = (on ? "✓ " : "") + autoLearner.CATEGORY_META[k];
+    });
+
+    document.getElementById("btnAutoSaveSettings").addEventListener("click", () => {
+      const rawQ = document.getElementById("txtAutoQueue").value.trim();
+      autoLearner.updateConfig({
+        intervalSec: Number(document.getElementById("selAutoInterval").value),
+        maxEntries: Number(document.getElementById("selAutoMax").value),
+        useMissed: document.getElementById("chkSrcMissed").checked,
+        useCurriculum: document.getElementById("chkSrcCurr").checked,
+        useWikiTrending: document.getElementById("chkSrcTrend").checked,
+        useWikiRandom: document.getElementById("chkSrcRand").checked,
+        usePackages: document.getElementById("chkSrcPkg").checked,
+        showToasts: document.getElementById("chkAutoToast").checked,
+        keepAwake: document.getElementById("chkKeepAwake").checked,
+        categories: Array.from(selectedCats),
+      });
+      const added = rawQ ? autoLearner.addCustomTopics(rawQ) : 0;
+      document.getElementById("txtAutoQueue").value = "";
+      showToast(added ? `Сохранено! Добавлено в очередь: ${added}` : "Настройки авто-обучения сохранены");
+      autoTab = "status";
+      renderAutoLearnBody();
+    });
+
+    document.getElementById("btnAutoResetTried").addEventListener("click", () => {
+      autoLearner.resetTried();
+      renderAutoLearnBody();
+      showToast("История просмотренных тем сброшена");
+    });
+  }
+
+  function startAutoCountdown() {
+    stopAutoCountdown();
+    autoCountdownTimer = setInterval(() => {
+      const modal = document.getElementById("autoLearnModal");
+      if (!modal || !modal.classList.contains("open")) {
+        stopAutoCountdown();
+        return;
+      }
+      if (autoTab === "status" && autoLearner) {
+        const line = document.getElementById("autoCountdownLine");
+        if (line) line.textContent = renderAutoCountdown(autoLearner.getSnapshot());
+      }
+    }, 1000);
+  }
+
+  function stopAutoCountdown() {
+    if (autoCountdownTimer) {
+      clearInterval(autoCountdownTimer);
+      autoCountdownTimer = null;
+    }
+  }
+
+  function openAutoLearnModal(tab) {
+    if (!autoLearner) {
+      showToast("Модуль авто-обучения недоступен");
+      return;
+    }
+    if (tab) autoTab = tab;
+    renderAutoLearnBody();
+    const modal = document.getElementById("autoLearnModal");
+    if (modal) modal.classList.add("open");
+    startAutoCountdown();
+  }
+
+  const autoTabsEl = document.getElementById("autoLearnTabs");
+  if (autoTabsEl) {
+    autoTabsEl.addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-autotab]");
+      if (!b) return;
+      autoTab = b.dataset.autotab;
+      renderAutoLearnBody();
+    });
+  }
+  const btnAutoTop = document.getElementById("btnAutoTop");
+  if (btnAutoTop) btnAutoTop.addEventListener("click", () => openAutoLearnModal("status"));
+  const btnOpenAutoLearn = document.getElementById("btnOpenAutoLearn");
+  if (btnOpenAutoLearn) {
+    btnOpenAutoLearn.addEventListener("click", () => {
+      if (isMobile()) closeSidebar();
+      openAutoLearnModal("status");
+    });
+  }
+  const autoSideTicker = document.getElementById("autoSideTicker");
+  if (autoSideTicker) {
+    autoSideTicker.addEventListener("click", () => {
+      if (isMobile()) closeSidebar();
+      openAutoLearnModal("status");
+    });
+  }
+
   // Boot
   applyTheme(state.theme);
   applyMode(state.mode);
@@ -1853,6 +2248,35 @@
   renderChatList();
   renderActiveChat();
   syncSendBtn();
+
+  // Initialize autonomous background web learner (starts automatically ~6s after launch when online)
+  if (window.IllsuionAutoLearner && webLearner) {
+    autoLearner = window.IllsuionAutoLearner.createAutoLearner({
+      webLearner,
+      encoder,
+      getCustomKB: () => state.customKB,
+      getCloudDb: () => state.cloudDb,
+      isInternetEnabled: () => state.internetEnabled,
+      isBusy: () => Boolean(state.generating || state.syncingCloud),
+      isLocked: () => {
+        if (APP_CFG.isAdmin && !window.IllsuionAdmin) return true;
+        const ov = document.getElementById("adminLockOverlay");
+        return Boolean(ov && ov.classList.contains("open"));
+      },
+      saveLearnedEntry: (draft) => addCustomKnowledge(draft.questions, draft.answer, draft),
+      onCustomKBPruned: (nextList) => {
+        state.customKB = nextList;
+        lsSet(STORAGE_KEYS.customKB, state.customKB);
+        customCountBadge.textContent = String(state.customKB.length);
+      },
+      showToast,
+    });
+    autoLearner.subscribe(applyAutoIndicators);
+    applyAutoIndicators(autoLearner.getSnapshot());
+    window.addEventListener("illsuion:lockchange", () => {
+      if (autoLearner) autoLearner.onEnvironmentChange();
+    });
+  }
 
   // Auto-sync shared knowledge_base.json from GitHub in background when online
   // (Skip silently in Admin APK when there are unpushed local DB edits!)

@@ -1219,10 +1219,10 @@ def _lp32(data: bytes) -> bytes:
 def compute_apk_v2_sha256_digest(sec1: bytes, sec3: bytes, sec4_orig: bytes) -> bytes:
     """
     AOSP APK Signature Scheme v2 chunked SHA-256 content digest (1 MiB chunks).
-    Each section is independently split into 1 MiB chunks; each chunk is hashed as
-      SHA256(0x5a || uint32_le(len(chunk)) || chunk)
-    Final digest is:
-      SHA256(0xa5 || uint32_le(total_chunk_count) || concat(chunk_digests))
+    Each section is independently split into 1 MiB chunks; each leaf chunk is hashed as
+      SHA256(0xa5 || uint32_le(len(chunk)) || chunk)
+    Final top-level digest is:
+      SHA256(0x5a || uint32_le(total_chunk_count) || concat(chunk_digests))
     """
     CHUNK = 1024 * 1024
     chunk_digests = []
@@ -1231,19 +1231,19 @@ def compute_apk_v2_sha256_digest(sec1: bytes, sec3: bytes, sec4_orig: bytes) -> 
         n = len(section)
         if n == 0:
             h = hashlib.sha256()
-            h.update(b"\x5a" + struct.pack("<I", 0))
+            h.update(b"\xa5" + struct.pack("<I", 0))
             chunk_digests.append(h.digest())
             continue
         while pos < n:
             part = section[pos:pos + CHUNK]
             h = hashlib.sha256()
-            h.update(b"\x5a" + struct.pack("<I", len(part)))
+            h.update(b"\xa5" + struct.pack("<I", len(part)))
             h.update(part)
             chunk_digests.append(h.digest())
             pos += CHUNK
 
     top = hashlib.sha256()
-    top.update(b"\xa5" + struct.pack("<I", len(chunk_digests)))
+    top.update(b"\x5a" + struct.pack("<I", len(chunk_digests)))
     for d in chunk_digests:
         top.update(d)
     return top.digest()

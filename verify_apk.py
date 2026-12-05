@@ -249,8 +249,8 @@ def check_v2_signature(apk: APK, raw: bytes):
     for sec in (sec1, sec3, bytes(eocd_patched)):
         for i in range(0, len(sec), CHUNK):
             part = sec[i:i + CHUNK]
-            cds.append(hashlib.sha256(b"\x5a" + struct.pack("<I", len(part)) + part).digest())
-    calc_digest = hashlib.sha256(b"\xa5" + struct.pack("<I", len(cds)) + b"".join(cds)).digest()
+            cds.append(hashlib.sha256(b"\xa5" + struct.pack("<I", len(part)) + part).digest())
+    calc_digest = hashlib.sha256(b"\x5a" + struct.pack("<I", len(cds)) + b"".join(cds)).digest()
     assert stored_digest == calc_digest, "v2 chunked SHA-256 content digest mismatch!"
 
     print(f"  OK — v2 APK Signature Scheme cryptographic verification PASSED!")

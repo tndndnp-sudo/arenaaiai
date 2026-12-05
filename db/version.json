@@ -7,12 +7,12 @@
   "min_native_version_code": 1,
   "repo": "tndndnp-sudo/arenaaiai",
   "branch": "arena/18f50696-arenaaiai",
-  "built_at": "2026-12-05T21:27:15Z",
+  "built_at": "2026-12-05T21:28:08Z",
   "changelog": "v1.1.0: Полностью переработанный интерфейс — полупрозрачные карточки, ноль эмодзи, собственный бесцветный монохромный ресурспак (91 векторная SVG-иконка), монохромная иконка приложения, компактный двухпанельный режим на старте, убран стартовый попап PIN.",
   "ota_path": "db/ota_bundle.json",
   "ota_size": 325972,
-  "ota_sha256": "6cc790e321b52e66dccc237d8fb1f1e30719ad6374bc0527248b1e290b65a4ad",
+  "ota_sha256": "bbd99eeae204e91dbff501982c7926de5808042eb4d858fe99c20d138cc95c4e",
   "apk_path": "pspwlkMT.apk",
-  "apk_size": 288590,
-  "apk_sha256": "2f06d25613dc46c5b78f99647f1e07f89300d18d08ae7dd6961c9833a130e4e4"
+  "apk_size": 213187,
+  "apk_sha256": "c59a401b196625a931b728338cd441cfe624d999d03a6faef135bba6f895bba5"
 }

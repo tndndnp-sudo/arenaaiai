@@ -9,16 +9,20 @@
       edition: "user",
       isAdmin: false,
       appName: "illsuion gpt",
-      version: "2.3.0",
+      version: "2.4.0",
+      versionCode: 7,
       defaultRepo: "tndndnp-sudo/arenaaiai",
       defaultBranch: "arena/18f50696-arenaaiai",
       defaultDbPath: "db/knowledge_base.json",
+      versionPath: "db/version.json",
       maxGptTokens: 10000,
     },
     window.__ILLSUION_CONFIG__ || {}
   );
 
   const cloudSync = window.IllsuionCloud || null;
+  const unlimitedDB = window.IllsuionDB || null;
+  const forceUpdater = window.IllsuionUpdater || null;
 
   // Hide app chrome during Admin boot so the lock screen appears without flashing chat UI
   const appRootEl = document.querySelector(".app");
@@ -37,7 +41,27 @@
     userName: "iskra_user_name_v1",
     gptOpts: "illsuion_gpt_opts_v2",
     netEnabled: "iskra_net_enabled_v1",
+    reasoning: "illsuion_reasoning_v1",
+    apiRag: "illsuion_api_rag_v1",
+    autoTried: "illsuion_auto_tried_v1",
   };
+
+  function persistHeavy(key, val) {
+    if (unlimitedDB && unlimitedDB.isIndexedDbActive()) {
+      return unlimitedDB.set(key, val);
+    }
+    return lsSet(key, val);
+  }
+
+  let dbQuotaCache = { usageBytes: 0, quotaBytes: 0, unlimited: false, persistent: false };
+  async function refreshDbQuota() {
+    if (!unlimitedDB) return dbQuotaCache;
+    try {
+      const est = await unlimitedDB.estimate();
+      dbQuotaCache = Object.assign({}, dbQuotaCache, est);
+    } catch (_) {}
+    return dbQuotaCache;
+  }
 
   // Safe localStorage wrapper (never crashes in restricted WebViews)
   function lsGet(key, fallback) {
@@ -249,8 +273,10 @@
     syncCfg: loadInitialSyncCfg(),
     syncingCloud: false,
     theme: lsGet(STORAGE_KEYS.theme, "light"),
-    mode: lsGet(STORAGE_KEYS.mode, "hybrid"), // "hybrid" | "gpt"
+    mode: lsGet(STORAGE_KEYS.mode, "hybrid"), // "hybrid" | "gpt" | "api"
     internetEnabled: lsGet(STORAGE_KEYS.netEnabled, true),
+    reasoningEnabled: lsGet(STORAGE_KEYS.reasoning, true),
+    apiLocalRag: lsGet(STORAGE_KEYS.apiRag, true),
     userName: lsGet(STORAGE_KEYS.userName, ""),
     gptOpts: Object.assign({}, DEFAULT_GPT_OPTS, lsGet(STORAGE_KEYS.gptOpts, {})),
     generating: false,
@@ -258,6 +284,12 @@
     clearArmed: false,
   };
   state.gptOpts.maxTokens = Math.max(8, Math.min(10000, Math.round(Number(state.gptOpts.maxTokens) || 10000)));
+
+  // Semantic Knowledge Graph & Multi-Hop Reasoner (v2.4)
+  const reasoner = window.IllsuionReasoner ? window.IllsuionReasoner.createReasoner(encoder) : null;
+  function invalidateReasoner() {
+    if (reasoner) reasoner.invalidate();
+  }
 
   function getMergedCustomKB() {
     const cloudEntries = (state.cloudDb && Array.isArray(state.cloudDb.entries)) ? state.cloudDb.entries : [];
@@ -292,7 +324,8 @@
 
   function setCloudDb(nextDb) {
     state.cloudDb = cloudSync ? cloudSync.hydrateDbPrototypes(nextDb, encoder) : nextDb;
-    lsSet(STORAGE_KEYS.cloudKB, state.cloudDb);
+    persistHeavy(STORAGE_KEYS.cloudKB, state.cloudDb);
+    invalidateReasoner();
     updateCloudUi();
   }
 
@@ -347,9 +380,11 @@
   }
 
   function saveChats() {
-    // Keep at most 40 chats locally
-    if (state.chats.length > 40) state.chats = state.chats.slice(0, 40);
-    lsSet(STORAGE_KEYS.chats, state.chats);
+    // Unlimited chat history when IndexedDB is active; fallback cap only for localStorage
+    if (!(unlimitedDB && unlimitedDB.isIndexedDbActive()) && state.chats.length > 40) {
+      state.chats = state.chats.slice(0, 40);
+    }
+    persistHeavy(STORAGE_KEYS.chats, state.chats);
     lsSet(STORAGE_KEYS.activeChat, state.activeChatId);
   }
 
@@ -591,11 +626,22 @@
         );
       }).join("");
 
+      const linksHtml = Array.isArray(meta.linksFound) && meta.linksFound.length
+        ? `<div><div class="xray-title">Найденные связи в графе знаний (${meta.graphStats ? meta.graphStats.nodes + " узлов · " + meta.graphStats.edges + " рёбер" : meta.linksFound.length})</div>` +
+          `<div style="font-size:12px;color:var(--text-secondary);line-height:1.5">` +
+          meta.linksFound.slice(0, 6).map((lk) =>
+            `• <strong>${escHtml(lk.from)}</strong> ↔ <strong>${escHtml(lk.to)}</strong> (${Math.round((lk.strength || 0) * 100)}%` +
+            `${lk.shared && lk.shared.length ? ` · мосты: <code>${escHtml(lk.shared.slice(0, 3).join(", "))}</code>` : ""})`
+          ).join("<br>") +
+          `</div></div>`
+        : "";
+
       return (
         `<div class="xray-panel" id="xray_${msgId}">` +
         `<div><div class="xray-title">Веса внимания (Attention Pooling) · покрытие слов ${Math.round((meta.knownRatio || 0) * 100)}%</div>` +
         `<div class="att-words">${attHtml || '<span style="color:var(--text-muted)">нет токенов</span>'}</div></div>` +
         `<div><div class="xray-title">Топ-3 ближайших вектора (Cosine sim в ℝ⁹⁶)</div><div class="bar-list">${topHtml}</div></div>` +
+        linksHtml +
         `<div><div class="xray-title">Классификатор тем (Softmax)</div><div class="bar-list">${topicHtml}</div></div>` +
         `</div>`
       );
@@ -670,12 +716,15 @@
       const thinkHtml = meta.reasoning
         ? `<div style="margin-top:8px"><div class="xray-title">Рассуждения модели (reasoning / &lt;think&gt;)</div><div class="api-thinking-box">${escHtml(meta.reasoning)}</div></div>`
         : "";
+      const ragHtml = Array.isArray(meta.ragUsed) && meta.ragUsed.length
+        ? `<div style="margin-top:6px;font-size:11.5px;color:var(--text-secondary)">🧠 <strong>Локальная база (RAG):</strong> ${meta.ragUsed.map((u) => `<code>${escHtml(u.title)} (${u.score}%)</code>`).join(", ")}</div>`
+        : "";
       return (
         `<div class="xray-panel" id="xray_${msgId}">` +
         `<div style="color:var(--text-secondary)"><strong>${escHtml(meta.providerName || "API")}</strong> · модель: <code>${escHtml(meta.resolvedModel || meta.requestedModel || "")}</code> · ` +
         `время: <code>${((meta.elapsedMs || 0) / 1000).toFixed(2)} с</code> · ${tokInfo}` +
         `${meta.aborted ? " · <em>остановлено пользователем</em>" : ""}.</div>` +
-        failoverHtml + errsHtml + thinkHtml +
+        ragHtml + failoverHtml + errsHtml + thinkHtml +
         `</div>`
       );
     }
@@ -719,7 +768,10 @@
       if (msg.meta.kind === "encoder") {
         const dotCls = msg.meta.tier === "high" ? "dot-high" : msg.meta.tier === "med" ? "dot-med" : "dot-low";
         const pct = Math.round(msg.meta.confidence * 100);
-        const lbl = `${pct}% · ${msg.meta.topicLabel} · ${msg.meta.latencyMs.toFixed(1)} мс`;
+        const rTag = msg.meta.reasoned && msg.meta.usedNodes && msg.meta.usedNodes.length > 1
+          ? `💭 ${msg.meta.intentLabel || "Синтез"} (${msg.meta.usedNodes.length} тем) · `
+          : "";
+        const lbl = `${rTag}${pct}% · ${msg.meta.topicLabel} · ${msg.meta.latencyMs.toFixed(1)} мс`;
         badgeHtml = `<button class="xray-toggle" data-xray="${msg.id}"><span class="dot ${dotCls}"></span>${escHtml(lbl)} ▾</button>`;
       } else if (msg.meta.kind === "tool") {
         badgeHtml = `<button class="xray-toggle" data-xray="${msg.id}"><span class="dot dot-tool"></span>${escHtml(msg.meta.tool)} · ${msg.meta.latencyMs.toFixed(1)} мс ▾</button>`;
@@ -796,12 +848,37 @@
       ? `${renderMarkdown(msg.text)}<span class="cursor-blink"></span>`
       : renderMarkdown(msg.text);
 
+    // v2.4 Collapsible Thought Chain + Linked Knowledge Graph pills
+    let thoughtHtml = "";
+    if (!msg.streaming && msg.meta && Array.isArray(msg.meta.thoughtSteps) && msg.meta.thoughtSteps.length > 0) {
+      const nTopics = (msg.meta.usedNodes && msg.meta.usedNodes.length) || 1;
+      const nLinks = (msg.meta.linksFound && msg.meta.linksFound.length) || 0;
+      const sumLbl = `💭 Ход рассуждений · ${msg.meta.thoughtSteps.length} шагов · ${nTopics} тем${nLinks ? ` · ${nLinks} связей` : ""}`;
+      thoughtHtml =
+        `<details class="thought-accordion">` +
+        `<summary>${escHtml(sumLbl)}</summary>` +
+        `<ul class="thought-steps-list">${msg.meta.thoughtSteps.map((st) => `<li>${escHtml(st)}</li>`).join("")}</ul>` +
+        `</details>`;
+    }
+
+    let graphBarHtml = "";
+    if (!msg.streaming && msg.meta && Array.isArray(msg.meta.usedNodes) && msg.meta.usedNodes.length > 1) {
+      const gChips = msg.meta.usedNodes.slice(0, 6).map((u) => {
+        const isBridge = u.role === "bridge" || u.role === "neighbor";
+        const pref = isBridge ? "🔗 " : "● ";
+        return `<button class="linked-topic-chip${isBridge ? " bridge" : ""}" data-ask="${escHtml("расскажи подробнее про " + u.title)}" title="Открыть тему в чате">${pref}${escHtml(u.title)} (${Math.round((u.score || 0) * 100)}%)</button>`;
+      }).join("");
+      graphBarHtml = `<div class="linked-topics-bar">${gChips}</div>`;
+    }
+
     wrap.innerHTML =
       `<div class="bot-row">` +
       `<div class="bot-avatar" aria-hidden="true">${SPARK_SVG}</div>` +
       `<div class="bot-content">` +
       noteHtml +
+      thoughtHtml +
       `<div class="md-body">${bodyHtml}</div>` +
+      graphBarHtml +
       (msg.streaming ? "" : `<div class="msg-meta-row">${badgeHtml}${enableNetBtnHtml}${openApiBtnHtml}${webLearnBtnHtml}${saveWebBtnHtml}${saveApiBtnHtml}${copyBtnHtml}${teachBtnHtml}</div>`) +
       (msg.streaming ? "" : buildXrayHtml(msg.meta, msg.id)) +
       (msg.streaming ? "" : relatedHtml) +
@@ -1102,7 +1179,21 @@
       chatContainer.appendChild(el);
       scrollToBottom();
 
-      const payloadMsgs = freeApi.buildChatMessages(chat.messages, text, cfg);
+      let ragInfo = { text: "", used: [] };
+      let effectiveCfg = cfg;
+      if (state.apiLocalRag && reasoner) {
+        try {
+          ragInfo = reasoner.buildRagContext(text, getMergedCustomKB(), getPredictOpts(), 4);
+          if (ragInfo && ragInfo.text) {
+            const baseSys = (cfg.systemPrompt || freeApi.DEFAULT_SYSTEM_PROMPT || "").trim();
+            effectiveCfg = Object.assign({}, cfg, {
+              systemPrompt: `${baseSys}\n\n${ragInfo.text}`,
+            });
+          }
+        } catch (_) {}
+      }
+
+      const payloadMsgs = freeApi.buildChatMessages(chat.messages, text, effectiveCfg);
       let liveRenderedAt = 0;
       let partialText = "";
       let res = null;
@@ -1164,6 +1255,7 @@
           usage: res.usage,
           elapsedMs: res.elapsedMs,
           reasoning: res.reasoning || "",
+          ragUsed: ragInfo && ragInfo.used ? ragInfo.used : [],
           aborted: Boolean(res.aborted),
           usedFailover: Boolean(res.usedFailover),
           triedErrors: res.triedErrors || [],
@@ -1321,13 +1413,39 @@
       }
     }
 
-    // Real Neural Bi-Encoder forward pass (base 194 + GitHub cloud DB + local /Learn_how)!
-    const pred = encoder.predict(text, getMergedCustomKB(), getPredictOpts());
+    // Real Neural Bi-Encoder + v2.4 Multi-Hop Semantic Graph Reasoner (base 194 + GitHub cloud DB + unlimited local DB)!
+    const mergedKB = getMergedCustomKB();
+    const predOpts = getPredictOpts();
+    let reasonedRes = null;
+    if (reasoner) {
+      try {
+        reasonedRes = reasoner.reason(text, mergedKB, predOpts, {
+          enableReasoning: state.reasoningEnabled,
+        });
+      } catch (_) {
+        reasonedRes = null;
+      }
+    }
+
+    const pred = (reasonedRes && reasonedRes.pred) || encoder.predict(text, mergedKB, predOpts);
     let replyText = "";
     let related = [];
     let hasFollowup = false;
+    let isReasoned = false;
+    let confVal = pred.confidence;
+    let tierVal = pred.tier;
+    let latencyVal = pred.latencyMs;
 
-    if (pred.tier === "low" || !pred.best) {
+    if (reasonedRes && reasonedRes.mode === "reasoned" && reasonedRes.answer) {
+      isReasoned = true;
+      replyText = reasonedRes.answer;
+      related = reasonedRes.related || [];
+      hasFollowup = Boolean(reasonedRes.hasFollowup);
+      confVal = reasonedRes.confidence;
+      tierVal = reasonedRes.tier;
+      latencyVal = reasonedRes.latencyMs;
+      if (reasonedRes.primaryEntryId) chat.lastEntryId = reasonedRes.primaryEntryId;
+    } else if (pred.tier === "low" || !pred.best) {
       const queuedAuto = Boolean(autoLearner && autoLearner.getSnapshot().cfg.useMissed && autoLearner.enqueueMissed(text));
       const suggestions = (pred.topMatches || [])
         .filter((m) => m.score >= 0.22)
@@ -1362,14 +1480,20 @@
       hasFollowup,
       meta: {
         kind: "encoder",
-        confidence: pred.confidence,
-        tier: pred.tier,
-        topicLabel: pred.best ? pred.best.topicLabel : "Неизвестно",
+        confidence: confVal,
+        tier: tierVal,
+        topicLabel: pred.best ? pred.best.topicLabel : "Синтез",
         knownRatio: pred.knownRatio,
         wordAtt: pred.wordAtt,
-        topMatches: pred.topMatches.map((m) => ({ title: m.title, score: m.score })),
+        topMatches: (pred.topMatches || []).map((m) => ({ title: m.title, score: m.score })),
         topicProbs: pred.topicProbs,
-        latencyMs: pred.latencyMs,
+        latencyMs: latencyVal,
+        reasoned: isReasoned,
+        intentLabel: isReasoned ? reasonedRes.intentLabel : "",
+        thoughtSteps: isReasoned ? reasonedRes.thoughtSteps : [],
+        usedNodes: isReasoned ? reasonedRes.usedNodes : [],
+        linksFound: isReasoned ? reasonedRes.linksFound : [],
+        graphStats: isReasoned ? reasonedRes.graphStats : null,
       },
     };
     chat.messages.push(botMsg);
@@ -1623,7 +1747,8 @@
     );
     if (existingIdx >= 0) state.customKB[existingIdx] = entry;
     else state.customKB.unshift(entry);
-    const persisted = opts.skipPersist ? true : lsSet(STORAGE_KEYS.customKB, state.customKB);
+    const persisted = opts.skipPersist ? true : persistHeavy(STORAGE_KEYS.customKB, state.customKB);
+    if (!opts.skipPersist) invalidateReasoner();
     customCountBadge.textContent = String(state.customKB.length);
     return Object.assign({ persisted }, entry);
   }
@@ -1650,7 +1775,11 @@
       list.innerHTML = '<div style="font-size:13px;color:var(--text-muted);padding:8px 0">Пока нет пользовательских знаний. Добавьте первый вопрос выше!</div>';
       return;
     }
-    list.innerHTML = state.customKB.map((item) => {
+    const visibleItems = state.customKB.slice(0, 120);
+    const truncBanner = state.customKB.length > 120
+      ? `<div style="font-size:12px;color:var(--text-muted);padding:4px 0 8px">Показаны последние <strong>120</strong> из <strong>${state.customKB.length.toLocaleString("ru-RU")}</strong> записей (остальные хранятся в безлимитной базе IndexedDB и участвуют в поиске и графе рассуждений).</div>`
+      : "";
+    list.innerHTML = truncBanner + visibleItems.map((item) => {
       const qs = item.questions || [item.question];
       const lossTxt = item.usedNeural && item.losses && item.losses.length
         ? `loss ${item.losses[0]} → ${item.losses[item.losses.length - 1]}`
@@ -1680,7 +1809,9 @@
     const btn = ev.target.closest("[data-del-custom]");
     if (!btn) return;
     state.customKB = state.customKB.filter((x) => x.id !== btn.dataset.delCustom);
-    lsSet(STORAGE_KEYS.customKB, state.customKB);
+    persistHeavy(STORAGE_KEYS.customKB, state.customKB);
+    invalidateReasoner();
+    if (autoLearner) autoLearner.recomputeDbBytes();
     customCountBadge.textContent = String(state.customKB.length);
     if (autoLearner) applyAutoIndicators(autoLearner.getSnapshot());
     renderCustomList();
@@ -1904,7 +2035,7 @@
       `• <strong>Датасет</strong>: ${ds.entries} базовых тем (${ds.topics} категорий), ${ds.train_queries} train + ${ds.val_queries} отложенных val + ${ds.ood_queries} OOD-негативов<br>` +
       `• <strong>Облачная база GitHub</strong>: версия <strong>v${(state.cloudDb && state.cloudDb.version) || 0}</strong> · тем: <strong>${(state.cloudDb && state.cloudDb.entries ? state.cloudDb.entries.length : 0)}</strong> · правок базовых: <strong>${Object.keys((state.cloudDb && state.cloudDb.overrides) || {}).length}</strong> · редакция: <strong>${APP_CFG.isAdmin ? "Admin" : "User"} v${escHtml(APP_CFG.version || "2.0.0")}</strong><br>` +
       `• <strong>OOD-фильтр</strong>: отсев неизвестных ${(enc.ood_reject_rate * 100).toFixed(1)}%, допуск своих ${(enc.in_domain_accept_rate * 100).toFixed(1)}% (порог ${enc.low_threshold})<br>` +
-      `• <strong>Интернет и авто-обучение</strong>: HTTPS-поиск и чтение страниц (Википедия, wikiHow, Stack Overflow, GitHub, PyPI/npm и прямые URL); локально выучено: <strong>${state.customKB.length}</strong> (из сети: <strong>${state.customKB.filter((x) => x.learnedFromWeb).length}</strong>, фоном само: <strong>${state.customKB.filter((x) => x.autoLearned).length}</strong>).` +
+      `• <strong>Интернет, граф рассуждений и ∞ IndexedDB</strong>: безлимитное хранилище (${unlimitedDB && unlimitedDB.isIndexedDbActive() ? "IndexedDB активна — ограничено только диском" : "fallback localStorage"}), MAX-волны без КД, связывание тем (${reasoner ? (() => { const gs = reasoner.getGraphStats(getMergedCustomKB(), getPredictOpts()); return `${gs.nodes} узлов · ~${gs.edges} связей`; })() : "—"}); локально выучено: <strong>${state.customKB.length}</strong> (из сети: <strong>${state.customKB.filter((x) => x.learnedFromWeb).length}</strong>, фоном само: <strong>${state.customKB.filter((x) => x.autoLearned).length}</strong>).` +
       `</div>` +
 
       `<div class="chart-card">` +
@@ -2207,8 +2338,8 @@
     if (!snap) return "";
     if (snap.running) return snap.currentActivity || "Ищу и обучаю волну…";
     if (!snap.cfg.enabled) return "На паузе — включите переключатель справа";
-    if (snap.cfg.stopAtCap && snap.autoCount >= snap.cfg.maxEntries) {
-      return `Достигнут лимит ${snap.cfg.maxEntries} тем (можно увеличить в настройках)`;
+    if (snap.cfg.maxEntries > 0 && snap.cfg.stopAtCap && snap.autoCount >= snap.cfg.maxEntries) {
+      return `Достигнут лимит ${snap.cfg.maxEntries} тем (можно снять в настройках → ∞)`;
     }
     if (!state.internetEnabled || snap.status === "offline") return "Ожидает включения интернета («Сеть»)";
     if (snap.nextRunAt > Date.now()) {
@@ -2286,11 +2417,13 @@
     }
 
     const bytesTxt = webLearner ? webLearner.formatBytes(snap.stats.totalBytes || 0) : `${snap.stats.totalBytes || 0} B`;
+    const dbSizeTxt = unlimitedDB ? unlimitedDB.formatSize(snap.storageBytes || 0) : `~${snap.storageKB} КБ`;
+    const capTxt = snap.cfg.maxEntries > 0 ? String(snap.cfg.maxEntries) : "∞";
     const svMem = body.querySelector("#svAutoMem");
     const svTot = body.querySelector("#svAutoTot");
     const svRate = body.querySelector("#svAutoRate");
     const svBytes = body.querySelector("#svAutoBytes");
-    if (svMem) svMem.textContent = `${snap.autoCount}/${snap.cfg.maxEntries}`;
+    if (svMem) svMem.textContent = `${snap.autoCount}/${capTxt}`;
     if (svTot) svTot.textContent = String(snap.stats.totalLearned || 0);
     if (svRate) svRate.textContent = snap.ratePerMin > 0 ? `${snap.ratePerMin}/м` : "0/м";
     if (svBytes) svBytes.textContent = bytesTxt;
@@ -2298,7 +2431,7 @@
     const btnNow = body.querySelector("#btnAutoNow");
     if (btnNow) {
       btnNow.disabled = isBusy;
-      btnNow.textContent = isBusy ? `⏳ Волна: ${w.done}/${w.target} (+${w.learned})` : `⚡ Запустить волну (+${snap.cfg.batchSize})`;
+      btnNow.textContent = isBusy ? `⏳ Волна: ${w.done}/${w.target} (+${w.learned})` : `⚡ MAX волна (+${snap.cfg.batchSize})`;
     }
     const btnStop = body.querySelector("#btnAutoStop");
     if (btnStop) btnStop.style.display = isBusy ? "inline-flex" : "none";
@@ -2307,8 +2440,15 @@
       btnPurge.style.display = snap.autoCount > 0 ? "inline-flex" : "none";
       btnPurge.textContent = `Удалить авто (${snap.autoCount})`;
     }
+    const dbPill = body.querySelector("#dbUnlimitedVal");
+    if (dbPill) {
+      const qStr = dbQuotaCache.quotaBytes > 0 && unlimitedDB
+        ? ` / доступно ${unlimitedDB.formatSize(dbQuotaCache.quotaBytes)}`
+        : " / ∞ без лимита";
+      dbPill.textContent = `${dbSizeTxt}${qStr}`;
+    }
     const lt = body.querySelector("#autoLogTitle");
-    if (lt) lt.textContent = `Журнал волн (последние ${snap.log.length} · ~${snap.storageKB} КБ)`;
+    if (lt) lt.textContent = `Журнал волн (последние ${snap.log.length} · база ${dbSizeTxt})`;
     const lc = body.querySelector("#autoLogWrap");
     if (lc) lc.innerHTML = renderAutoLogHtml(snap);
     return true;
@@ -2333,16 +2473,22 @@
       const isOn = snap.cfg.enabled && state.internetEnabled && snap.status !== "offline";
       const dotCls = "auto-dot" + (isBusy ? " busy" : snap.status === "backoff" ? " warn" : isOn ? " on" : "");
       const statusTitle = isBusy
-        ? `Турбо-волна #${(snap.wave && snap.wave.id) || 1} (${snap.cfg.concurrency} паралл.)`
+        ? `MAX-волна #${(snap.wave && snap.wave.id) || 1} (${snap.cfg.concurrency} паралл.)`
         : snap.cfg.enabled
-          ? (state.internetEnabled ? (snap.cfg.intervalSec === 0 ? "Турбо без КД активно" : "Фоновое обучение активно") : "Ожидает сеть (Офлайн)")
+          ? (state.internetEnabled ? (snap.cfg.intervalSec === 0 ? "MAX без КД активно" : "Фоновое обучение активно") : "Ожидает сеть (Офлайн)")
           : "Фоновое обучение на паузе";
       const bytesTxt = webLearner ? webLearner.formatBytes(snap.stats.totalBytes || 0) : `${snap.stats.totalBytes || 0} B`;
+      const dbSizeTxt = unlimitedDB ? unlimitedDB.formatSize(snap.storageBytes || 0) : `~${snap.storageKB} КБ`;
+      const capTxt = snap.cfg.maxEntries > 0 ? String(snap.cfg.maxEntries) : "∞";
+      const qStr = dbQuotaCache.quotaBytes > 0 && unlimitedDB
+        ? ` / доступно ${unlimitedDB.formatSize(dbQuotaCache.quotaBytes)}`
+        : " / ∞ без лимита";
+      const isIdb = Boolean(unlimitedDB && unlimitedDB.isIndexedDbActive());
       const w = snap.wave || { target: 0, done: 0, learned: 0, inFlight: 0 };
       const pct = w.target > 0 ? Math.min(100, Math.round((w.done / w.target) * 100)) : 0;
       const modeBadge = snap.cfg.intervalSec === 0
-        ? `⚡ Без КД · ${snap.cfg.batchSize} тем/волна · ${snap.cfg.concurrency} потоков`
-        : `КД ${snap.cfg.intervalSec} с · ${snap.cfg.batchSize} тем/волна · ${snap.cfg.concurrency} потоков`;
+        ? `⚡ MAX без КД · ${snap.cfg.batchSize} тем/волна · ${snap.cfg.concurrency} потоков · память ${capTxt}`
+        : `КД ${snap.cfg.intervalSec} с · ${snap.cfg.batchSize} тем/волна · ${snap.cfg.concurrency} потоков · память ${capTxt}`;
 
       body.innerHTML =
         `<div id="autoStatusRoot" style="display:flex;flex-direction:column;gap:12px">` +
@@ -2357,38 +2503,54 @@
         `<span class="switch-slider"></span>` +
         `</label></div>` +
 
+        `<div class="db-unlimited-note">` +
+        `<span>💾 <strong>${isIdb ? "∞ IndexedDB (без лимита 5 МБ)" : "localStorage (резерв)"}</strong></span>` +
+        `<code id="dbUnlimitedVal">${escHtml(dbSizeTxt + qStr)}</code>` +
+        `</div>` +
+
         `<div id="autoWaveWrap" class="auto-wave-wrap" style="display:${isBusy ? "flex" : "none"}">` +
         `<div class="auto-wave-track"><div id="autoWaveFill" class="auto-wave-fill" style="width:${pct}%"></div></div>` +
         `<div id="autoWaveLbl" class="auto-wave-lbl">${w.done}/${w.target} (${pct}%) · +${w.learned} выуч. · в полёте: ${w.inFlight}</div>` +
         `</div>` +
 
         `<div class="stat-grid">` +
-        `<div class="stat-card"><div id="svAutoMem" class="stat-val">${snap.autoCount}/${snap.cfg.maxEntries}</div><div class="stat-lbl">В памяти</div></div>` +
+        `<div class="stat-card"><div id="svAutoMem" class="stat-val">${snap.autoCount}/${capTxt}</div><div class="stat-lbl">В памяти</div></div>` +
         `<div class="stat-card"><div id="svAutoTot" class="stat-val">${snap.stats.totalLearned || 0}</div><div class="stat-lbl">Всего выучено</div></div>` +
         `<div class="stat-card"><div id="svAutoRate" class="stat-val">${snap.ratePerMin > 0 ? snap.ratePerMin + "/м" : "0/м"}</div><div class="stat-lbl">Скорость</div></div>` +
         `<div class="stat-card"><div id="svAutoBytes" class="stat-val">${escHtml(bytesTxt)}</div><div class="stat-lbl">Скачано</div></div>` +
         `</div>` +
 
         `<div class="btn-row">` +
-        `<button id="btnAutoNow" class="btn-primary" ${isBusy ? "disabled" : ""}>${isBusy ? `⏳ Волна: ${w.done}/${w.target} (+${w.learned})` : `⚡ Запустить волну (+${snap.cfg.batchSize})`}</button>` +
+        `<button id="btnAutoNow" class="btn-primary" ${isBusy ? "disabled" : ""}>${isBusy ? `⏳ Волна: ${w.done}/${w.target} (+${w.learned})` : `⚡ MAX волна (+${snap.cfg.batchSize})`}</button>` +
         `<button id="btnAutoStop" class="btn-secondary" style="display:${isBusy ? "inline-flex" : "none"}">⏹ Стоп</button>` +
         `<button id="btnAutoClearLog" class="btn-secondary">Очистить журнал</button>` +
         `<button id="btnAutoPurge" class="btn-secondary" style="display:${snap.autoCount > 0 ? "inline-flex" : "none"}">Удалить авто (${snap.autoCount})</button>` +
         `</div>` +
 
-        `<div id="autoLogTitle" class="xray-title" style="margin-top:2px">Журнал волн (последние ${snap.log.length} · ~${snap.storageKB} КБ)</div>` +
+        `<div id="autoLogTitle" class="xray-title" style="margin-top:2px">Журнал волн (последние ${snap.log.length} · база ${escHtml(dbSizeTxt)})</div>` +
         `<div id="autoLogWrap">${renderAutoLogHtml(snap)}</div>` +
 
         `<div class="auto-note">` +
-        `<strong>Турбо-режим:</strong> в каждой волне одновременно запускается <strong>${snap.cfg.batchSize}</strong> тем (${snap.cfg.concurrency} параллельных HTTPS-запросов, включая batch-запросы по 20 статей Википедии за раз) и сразу после завершения без КД стартует следующая волна. ` +
-        `Ручные записи, <code>/Learn_how</code> и облачная база GitHub никогда не удаляются. Бесплатные LLM API в фоне не тратятся (чтобы не словить бан по лимиту).` +
+        `<strong>MAX-режим v2.4:</strong> каждая волна запускает <strong>${snap.cfg.batchSize}</strong> тем (${snap.cfg.concurrency} параллельных потоков: глубокий поиск RU Википедии по 20 статей/запрос, случайные и популярные статьи, связанные переходы, 60 PyPI/npm + поиск npm по 25/запрос${snap.cfg.useEnWiki ? ", EN Википедия" : ""}) <strong>без КД</strong>. ` +
+        `База знаний сохраняется в <strong>безлимитную IndexedDB</strong> — ограничена только свободной памятью вашего устройства. Новые темы автоматически встраиваются в <strong>граф рассуждений 💭</strong>.` +
         `</div></div>`;
+
+      refreshDbQuota().then(() => {
+        const dp = document.getElementById("dbUnlimitedVal");
+        if (dp && unlimitedDB) {
+          const sNow = autoLearner.getSnapshot();
+          const qs = dbQuotaCache.quotaBytes > 0
+            ? ` / доступно ${unlimitedDB.formatSize(dbQuotaCache.quotaBytes)}`
+            : " / ∞ без лимита";
+          dp.textContent = `${unlimitedDB.formatSize(sNow.storageBytes || 0)}${qs}`;
+        }
+      });
 
       document.getElementById("chkAutoMaster").addEventListener("change", (ev) => {
         if (ev.target.checked) {
           if (!state.internetEnabled) applyInternet(true);
-          autoLearner.start(120);
-          showToast("Турбо-обучение запущено!");
+          autoLearner.start(50);
+          showToast("MAX-обучение запущено!");
         } else {
           autoLearner.pause();
           showToast("Фоновое обучение на паузе");
@@ -2398,7 +2560,7 @@
       document.getElementById("btnAutoNow").addEventListener("click", async () => {
         if (!state.internetEnabled) applyInternet(true);
         const r = await autoLearner.runTurboWave({ manual: true });
-        if (r && r.ok) showToast(`Волна завершена: +${r.learned} тем за ${r.elapsedSec.toFixed(1)} с!`);
+        if (r && r.ok) showToast(`MAX волна: +${r.learned} тем за ${r.elapsedSec.toFixed(1)} с!`);
         else if (r && r.error && !r.aborted) showToast(r.error);
       });
 
@@ -2413,7 +2575,9 @@
         const before = state.customKB.length;
         state.customKB = state.customKB.filter((x) => !x.autoLearned);
         const removed = before - state.customKB.length;
-        lsSet(STORAGE_KEYS.customKB, state.customKB);
+        persistHeavy(STORAGE_KEYS.customKB, state.customKB);
+        invalidateReasoner();
+        autoLearner.recomputeDbBytes();
         customCountBadge.textContent = String(state.customKB.length);
         applyAutoIndicators(autoLearner.getSnapshot());
         showToast(`Удалено авто-знаний: ${removed} (ручные сохранены)`);
@@ -2450,52 +2614,54 @@
       `</select></div>` +
       `<div class="field"><label for="selAutoBatch">Тем за одну волну</label>` +
       `<select id="selAutoBatch" class="auto-select">` +
-      `<option value="10"${c.batchSize === 10 ? " selected" : ""}>10 тем / волна</option>` +
       `<option value="20"${c.batchSize === 20 ? " selected" : ""}>20 тем / волна</option>` +
-      `<option value="30"${c.batchSize === 30 ? " selected" : ""}>30 тем / волна (по умолч.)</option>` +
-      `<option value="40"${c.batchSize === 40 ? " selected" : ""}>40 тем / волна (турбо)</option>` +
-      `<option value="50"${c.batchSize === 50 ? " selected" : ""}>50 тем / волна (макс)</option>` +
-      `<option value="60"${c.batchSize === 60 ? " selected" : ""}>60 тем / волна (экстрим)</option>` +
+      `<option value="40"${c.batchSize === 40 ? " selected" : ""}>40 тем / волна</option>` +
+      `<option value="80"${c.batchSize === 80 ? " selected" : ""}>80 тем / волна (MAX по умолч.)</option>` +
+      `<option value="120"${c.batchSize === 120 ? " selected" : ""}>120 тем / волна (ультра)</option>` +
+      `<option value="160"${c.batchSize === 160 ? " selected" : ""}>160 тем / волна (экстрим)</option>` +
+      `<option value="200"${c.batchSize === 200 ? " selected" : ""}>200 тем / волна (потолок)</option>` +
       `</select></div>` +
       `</div>` +
 
       `<div class="field-grid-2">` +
-      `<div class="field"><label for="selAutoConc">Параллельных запросов сразу</label>` +
+      `<div class="field"><label for="selAutoConc">Параллельных потоков сразу</label>` +
       `<select id="selAutoConc" class="auto-select">` +
-      `<option value="4"${c.concurrency === 4 ? " selected" : ""}>4 потока (бережно)</option>` +
-      `<option value="8"${c.concurrency === 8 ? " selected" : ""}>8 потоков</option>` +
-      `<option value="16"${c.concurrency === 16 ? " selected" : ""}>16 потоков (по умолч.)</option>` +
-      `<option value="24"${c.concurrency === 24 ? " selected" : ""}>24 потока (быстро)</option>` +
-      `<option value="32"${c.concurrency === 32 ? " selected" : ""}>32 потока (макс)</option>` +
+      `<option value="8"${c.concurrency === 8 ? " selected" : ""}>8 потоков (бережно)</option>` +
+      `<option value="16"${c.concurrency === 16 ? " selected" : ""}>16 потоков</option>` +
+      `<option value="32"${c.concurrency === 32 ? " selected" : ""}>32 потока (MAX по умолч.)</option>` +
+      `<option value="48"${c.concurrency === 48 ? " selected" : ""}>48 потоков (ультра)</option>` +
+      `<option value="64"${c.concurrency === 64 ? " selected" : ""}>64 потока (потолок)</option>` +
       `</select></div>` +
-      `<div class="field"><label for="selAutoMax">Лимит авто-тем в памяти</label>` +
+      `<div class="field"><label for="selAutoMax">Лимит памяти и веса БД</label>` +
       `<select id="selAutoMax" class="auto-select">` +
-      `<option value="150"${c.maxEntries === 150 ? " selected" : ""}>150 тем</option>` +
-      `<option value="300"${c.maxEntries === 300 ? " selected" : ""}>300 тем</option>` +
-      `<option value="500"${c.maxEntries === 500 ? " selected" : ""}>500 тем (по умолч.)</option>` +
-      `<option value="1000"${c.maxEntries === 1000 ? " selected" : ""}>1 000 тем</option>` +
-      `<option value="1500"${c.maxEntries === 1500 ? " selected" : ""}>1 500 тем (авто-очистка по квоте)</option>` +
+      `<option value="0"${c.maxEntries === 0 ? " selected" : ""}>∞ Без лимита (IndexedDB, по умолч.)</option>` +
+      `<option value="500"${c.maxEntries === 500 ? " selected" : ""}>500 тем</option>` +
+      `<option value="1500"${c.maxEntries === 1500 ? " selected" : ""}>1 500 тем</option>` +
+      `<option value="5000"${c.maxEntries === 5000 ? " selected" : ""}>5 000 тем</option>` +
+      `<option value="20000"${c.maxEntries === 20000 ? " selected" : ""}>20 000 тем</option>` +
       `</select></div>` +
       `</div>` +
 
       `<div class="field"><label>Откуда брать темы</label>` +
       `<div class="auto-checks">` +
       `<label><input type="checkbox" id="chkSrcMissed" ${c.useMissed ? "checked" : ""}> Неотвеченные вопросы из чата (${snap.missedCount} в очереди)</label>` +
+      `<label><input type="checkbox" id="chkSrcWikiSearch" ${c.useWikiSearch !== false ? "checked" : ""}> Глубокий поиск RU Википедии (по 20 связанных статей/запрос!)</label>` +
       `<label><input type="checkbox" id="chkSrcCurr" ${c.useCurriculum ? "checked" : ""}> Подборка полезных тем (108 по категориям ниже)</label>` +
       `<label><input type="checkbox" id="chkSrcTrend" ${c.useWikiTrending ? "checked" : ""}> Популярные статьи дня в Википедии (пачками)</label>` +
-      `<label><input type="checkbox" id="chkSrcRand" ${c.useWikiRandom ? "checked" : ""}> Случайные статьи Википедии (по 20 за запрос!) + связанные</label>` +
-      `<label><input type="checkbox" id="chkSrcPkg" ${c.usePackages ? "checked" : ""}> IT-библиотеки (60 PyPI/npm + живой поиск npm)</label>` +
-      `<label><input type="checkbox" id="chkStopAtCap" ${c.stopAtCap ? "checked" : ""}> Останавливаться при достижении лимита тем (иначе обновляет бесконечно)</label>` +
+      `<label><input type="checkbox" id="chkSrcRand" ${c.useWikiRandom ? "checked" : ""}> Случайные статьи RU Википедии (по 20/запрос) + связанные</label>` +
+      `<label><input type="checkbox" id="chkSrcEnWiki" ${c.useEnWiki ? "checked" : ""}> Английская Wikipedia EN (независимый домен, ×2 поток)</label>` +
+      `<label><input type="checkbox" id="chkSrcPkg" ${c.usePackages ? "checked" : ""}> IT-библиотеки (60 PyPI/npm + живой поиск npm по 25/запрос)</label>` +
+      `<label><input type="checkbox" id="chkStopAtCap" ${c.stopAtCap ? "checked" : ""}> Останавливаться при достижении ручного лимита тем</label>` +
       `<label><input type="checkbox" id="chkAutoToast" ${c.showToasts ? "checked" : ""}> Показывать уведомление после каждой волны</label>` +
       `<label><input type="checkbox" id="chkKeepAwake" ${c.keepAwake ? "checked" : ""}> Не гасить экран во время обучения (если поддерживается)</label>` +
       `</div></div>` +
 
-      `<div class="field"><label>Интересы для подборки</label>` +
+      `<div class="field"><label>Интересы для подборки и глубокого поиска</label>` +
       `<div id="autoCatChips" class="cat-chips">${catHtml}</div></div>` +
 
       `<div class="field"><label for="txtAutoQueue">Добавить свои темы или https:// ссылки в очередь (по одной в строке)</label>` +
       `<textarea id="txtAutoQueue" rows="3" placeholder="например:&#10;как работает блокчейн&#10;история Японии&#10;https://ru.wikipedia.org/wiki/Марс"></textarea>` +
-      `<small>В личной очереди: <strong>${c.customQueue.length}</strong>${c.customQueue.length ? " (" + escHtml(c.customQueue.slice(0, 3).join(", ")) + (c.customQueue.length > 3 ? "…" : "") + ")" : ""} · Память localStorage: ~<strong>${snap.storageKB} / ${c.maxStorageKB} КБ</strong></small></div>` +
+      `<small>В личной очереди: <strong>${c.customQueue.length}</strong>${c.customQueue.length ? " (" + escHtml(c.customQueue.slice(0, 3).join(", ")) + (c.customQueue.length > 3 ? "…" : "") + ")" : ""} · Вес БД: <strong>${escHtml(unlimitedDB ? unlimitedDB.formatSize(snap.storageBytes || 0) : snap.storageKB + " КБ")} / ${c.maxStorageKB > 0 ? c.maxStorageKB + " КБ" : "∞ (IndexedDB)"}</strong></small></div>` +
 
       `<div class="btn-row">` +
       `<button id="btnAutoSaveSettings" class="btn-primary">Сохранить настройки</button>` +
@@ -2521,11 +2687,14 @@
         batchSize: Number(document.getElementById("selAutoBatch").value),
         concurrency: Number(document.getElementById("selAutoConc").value),
         maxEntries: Number(document.getElementById("selAutoMax").value),
+        maxStorageKB: 0,
         stopAtCap: document.getElementById("chkStopAtCap").checked,
         useMissed: document.getElementById("chkSrcMissed").checked,
+        useWikiSearch: document.getElementById("chkSrcWikiSearch").checked,
         useCurriculum: document.getElementById("chkSrcCurr").checked,
         useWikiTrending: document.getElementById("chkSrcTrend").checked,
         useWikiRandom: document.getElementById("chkSrcRand").checked,
+        useEnWiki: document.getElementById("chkSrcEnWiki").checked,
         usePackages: document.getElementById("chkSrcPkg").checked,
         showToasts: document.getElementById("chkAutoToast").checked,
         keepAwake: document.getElementById("chkKeepAwake").checked,
@@ -2533,7 +2702,7 @@
       });
       const added = rawQ ? autoLearner.addCustomTopics(rawQ) : 0;
       document.getElementById("txtAutoQueue").value = "";
-      showToast(added ? `Сохранено! Добавлено в очередь: ${added}` : "Настройки турбо-обучения сохранены");
+      showToast(added ? `Сохранено! Добавлено в очередь: ${added}` : "Настройки MAX-обучения сохранены");
       autoTab = "status";
       renderAutoLearnBody(true);
     });
@@ -2802,6 +2971,7 @@
       `<div class="auto-checks">` +
       `<label><input type="checkbox" id="chkApiStream" ${cfg.stream ? "checked" : ""}> Потоковый вывод (SSE streaming, с авто-фоллбэком на JSON)</label>` +
       `<label><input type="checkbox" id="chkApiFailover" ${cfg.autoFailoverKeyless ? "checked" : ""}> Авто-резерв между безключевыми API (если один вернул 429/503)</label>` +
+      `<label><input type="checkbox" id="chkApiLocalRag" ${state.apiLocalRag ? "checked" : ""}> 🧠 Подмешивать выученные знания с устройства (локальный RAG-граф)</label>` +
       `</div>` +
 
       `<div class="field">` +
@@ -2834,6 +3004,11 @@
       cfg.historyTurns = Math.max(0, Math.min(30, Math.round(Number(document.getElementById("apiHist").value) || 12)));
       cfg.stream = document.getElementById("chkApiStream").checked;
       cfg.autoFailoverKeyless = document.getElementById("chkApiFailover").checked;
+      const ragChk = document.getElementById("chkApiLocalRag");
+      if (ragChk) {
+        state.apiLocalRag = ragChk.checked;
+        lsSet(STORAGE_KEYS.apiRag, state.apiLocalRag);
+      }
       cfg.systemPrompt = (document.getElementById("apiSysPrompt").value || "").trim() || freeApi.DEFAULT_SYSTEM_PROMPT;
       state.apiCfg = cfg;
       freeApi.saveConfig(cfg);
@@ -2974,6 +3149,26 @@
   }
   syncApiQuickBar();
 
+  // v2.4 Reasoning toggle button (💭)
+  const btnThinkToggle = document.getElementById("btnThinkToggle");
+  function syncThinkBtn() {
+    if (!btnThinkToggle) return;
+    btnThinkToggle.classList.toggle("active", Boolean(state.reasoningEnabled));
+    btnThinkToggle.setAttribute("aria-pressed", state.reasoningEnabled ? "true" : "false");
+    btnThinkToggle.title = state.reasoningEnabled
+      ? "Режим размышлений и связывания тем: ВКЛ (нажмите для прямых ответов)"
+      : "Режим размышлений: ВЫКЛ (прямой поиск по базе)";
+  }
+  if (btnThinkToggle) {
+    btnThinkToggle.addEventListener("click", () => {
+      state.reasoningEnabled = !state.reasoningEnabled;
+      lsSet(STORAGE_KEYS.reasoning, state.reasoningEnabled);
+      syncThinkBtn();
+      showToast(state.reasoningEnabled ? "💭 Размышления и связь тем включены" : "Прямой режим базы знаний");
+    });
+    syncThinkBtn();
+  }
+
   // Boot
   applyTheme(state.theme);
   applyMode(state.mode);
@@ -2985,7 +3180,18 @@
   renderActiveChat();
   syncSendBtn();
 
-  // Initialize autonomous background web learner (starts automatically ~6s after launch when online)
+  // v2.4 Mandatory Force-Update Gate (checks cached lock synchronously + GitHub db/version.json)
+  if (forceUpdater && typeof forceUpdater.init === "function") {
+    forceUpdater.init({
+      appConfig: APP_CFG,
+      onForceLocked: () => {
+        if (state.generating) stopGeneration();
+        if (autoLearner) autoLearner.onEnvironmentChange();
+      },
+    });
+  }
+
+  // Initialize MAX-POWER autonomous background web learner (∞ memory via IndexedDB, zero cooldown)
   if (window.IllsuionAutoLearner && webLearner) {
     autoLearner = window.IllsuionAutoLearner.createAutoLearner({
       webLearner,
@@ -2995,6 +3201,7 @@
       isInternetEnabled: () => state.internetEnabled,
       isBusy: () => Boolean(state.generating || state.syncingCloud),
       isLocked: () => {
+        if (forceUpdater && forceUpdater.isLocked && forceUpdater.isLocked()) return true;
         if (APP_CFG.isAdmin && !window.IllsuionAdmin) return true;
         const ov = document.getElementById("adminLockOverlay");
         return Boolean(ov && ov.classList.contains("open"));
@@ -3002,11 +3209,17 @@
       saveLearnedEntry: (draft) => addCustomKnowledge(draft.questions, draft.answer, draft),
       flushCustomKB: () => {
         customCountBadge.textContent = String(state.customKB.length);
-        return lsSet(STORAGE_KEYS.customKB, state.customKB);
+        return persistHeavy(STORAGE_KEYS.customKB, state.customKB);
+      },
+      saveTriedList: (list) => persistHeavy(STORAGE_KEYS.autoTried, list),
+      onWaveLearned: () => {
+        invalidateReasoner();
+        refreshDbQuota();
       },
       onCustomKBPruned: (nextList) => {
         state.customKB = nextList;
-        lsSet(STORAGE_KEYS.customKB, state.customKB);
+        persistHeavy(STORAGE_KEYS.customKB, state.customKB);
+        invalidateReasoner();
         customCountBadge.textContent = String(state.customKB.length);
       },
       showToast,
@@ -3016,6 +3229,65 @@
     window.addEventListener("illsuion:lockchange", () => {
       if (autoLearner) autoLearner.onEnvironmentChange();
     });
+  }
+
+  // v2.4 Seamless async hydration & one-time migration from 5MB localStorage into UNLIMITED IndexedDB
+  if (unlimitedDB && unlimitedDB.isIndexedDbActive()) {
+    (async () => {
+      try {
+        await unlimitedDB.openDb();
+        dbQuotaCache.persistent = await unlimitedDB.requestPersistence();
+        const [kbMig, cloudMig, chatsMig, triedMig] = await Promise.all([
+          unlimitedDB.loadWithMigration(STORAGE_KEYS.customKB, STORAGE_KEYS.customKB, []),
+          unlimitedDB.loadWithMigration(STORAGE_KEYS.cloudKB, STORAGE_KEYS.cloudKB, null),
+          unlimitedDB.loadWithMigration(STORAGE_KEYS.chats, STORAGE_KEYS.chats, []),
+          unlimitedDB.loadWithMigration(STORAGE_KEYS.autoTried, STORAGE_KEYS.autoTried, []),
+        ]);
+        if (Array.isArray(kbMig) && kbMig.length > 0) {
+          const byId = new Map();
+          for (const e of state.customKB) if (e && e.id) byId.set(e.id, e);
+          for (const e of kbMig) if (e && e.id && !byId.has(e.id)) byId.set(e.id, e);
+          state.customKB = Array.from(byId.values());
+          customCountBadge.textContent = String(state.customKB.length);
+          invalidateReasoner();
+        }
+        if (cloudMig && typeof cloudMig === "object" && Array.isArray(cloudMig.entries)) {
+          const curVer = (state.cloudDb && state.cloudDb.version) || 0;
+          if ((cloudMig.version || 0) >= curVer && cloudMig.entries.length >= ((state.cloudDb && state.cloudDb.entries && state.cloudDb.entries.length) || 0)) {
+            state.cloudDb = cloudSync ? cloudSync.hydrateDbPrototypes(cloudMig, encoder) : cloudMig;
+            invalidateReasoner();
+            updateCloudUi();
+          }
+        }
+        if (Array.isArray(chatsMig) && chatsMig.length > 0) {
+          const haveIds = new Set(state.chats.map((c) => c.id));
+          let addedChat = false;
+          for (const c of chatsMig) {
+            if (c && c.id && !haveIds.has(c.id)) {
+              state.chats.push(c);
+              addedChat = true;
+            }
+          }
+          // Replace blank auto-created starter chat if user already had saved chats in IndexedDB
+          if (addedChat && state.chats.length > 1 && state.chats[0].messages.length === 0) {
+            state.chats.shift();
+            if (!state.chats.some((c) => c.id === state.activeChatId)) {
+              state.activeChatId = state.chats[0].id;
+            }
+          }
+          if (addedChat) {
+            renderChatList();
+            renderActiveChat();
+          }
+        }
+        if (autoLearner) {
+          if (Array.isArray(triedMig) && triedMig.length > 0) autoLearner.hydrateTriedList(triedMig);
+          autoLearner.recomputeDbBytes();
+          applyAutoIndicators(autoLearner.getSnapshot());
+        }
+        await refreshDbQuota();
+      } catch (_) {}
+    })();
   }
 
   // Auto-sync shared knowledge_base.json from GitHub in background when online

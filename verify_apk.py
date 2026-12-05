@@ -28,15 +28,15 @@ EXPECTED_EDITIONS = {
     "illsuion-gpt.apk": {
         "pkg": "com.illsuion.gpt",
         "app_name": "illsuion gpt",
-        "ver_code": "6",
-        "ver_name": "2.3.0",
+        "ver_code": "7",
+        "ver_name": "2.4.0",
         "is_admin": False,
     },
     "illsuion-gpt-admin.apk": {
         "pkg": "com.illsuion.gpt.admin",
         "app_name": "illsuion gpt Admin",
-        "ver_code": "6",
-        "ver_name": "2.3.0-admin",
+        "ver_code": "7",
+        "ver_name": "2.4.0-admin",
         "is_admin": True,
     },
 }
@@ -67,6 +67,9 @@ def check_zip_and_alignment(raw: bytes, is_admin: bool):
             "assets/index.html",
             "assets/styles.css",
             "assets/js/app_config.js",
+            "assets/js/storage_db.js",
+            "assets/js/updater.js",
+            "assets/js/reasoning_engine.js",
             "assets/js/auto_learner.js",
             "assets/js/free_apis.js",
             "assets/js/cloud_sync.js",
@@ -163,10 +166,14 @@ def check_dex(raw_dex: bytes, expected_pkg: str):
     expected_cls = f"L{expected_pkg.replace('.', '/')}/MainActivity;"
     assert c.get_name() == expected_cls, f"Expected {expected_cls}, got {c.get_name()}"
     assert c.get_superclassname() == "Landroid/app/Activity;"
+    ifaces = list(c.get_interfaces() or [])
+    assert "Landroid/webkit/DownloadListener;" in ifaces, f"Missing DownloadListener interface: {ifaces}"
 
     methods = list(c.get_methods())
-    assert len(methods) == 6
-    print(f"  OK — DEX 035 valid ({len(raw_dex)} bytes), Adler32 & SHA-1 exact, {len(strs)} sorted strings, 6 methods ({expected_cls}).")
+    mnames = sorted(m.get_name() for m in methods)
+    assert len(methods) == 7, f"Expected 7 methods, got {len(methods)}: {mnames}"
+    assert "onDownloadStart" in mnames, f"Missing onDownloadStart method: {mnames}"
+    print(f"  OK — DEX 035 valid ({len(raw_dex)} bytes), Adler32 & SHA-1 exact, {len(strs)} sorted strings, 7 methods + DownloadListener ({expected_cls}).")
     for m in methods:
         for ins in m.get_instructions():
             assert "unknown" not in ins.get_name().lower(), f"Bad opcode: {ins.get_name()}"

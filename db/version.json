@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "latest_version_code": 7,
+  "latest_version_name": "2.4.0",
+  "min_required_version_code": 7,
+  "force_update": true,
+  "title": "Срочное обновление",
+  "changelog": "v2.4.0: MAX-мощность фонового обучения (80 тем/волна, 32 потока, 0 КД, глубокий поиск RU/EN Википедии + npm), безлимитная память и вес БД (IndexedDB), граф связей тем и пошаговые рассуждения 💭 + локальный RAG для API, а также обязательная система автообновления APK.",
+  "released_at": "2026-12-05T14:34:57Z",
+  "user_apk_url": "https://raw.githubusercontent.com/tndndnp-sudo/arenaaiai/arena/18f50696-arenaaiai/illsuion-gpt.apk",
+  "user_apk_size": 1603277,
+  "user_apk_sha256": "3db1a66cabfa119a11f267afbf87f2f77b1d43a17dff00a07199bdc9236f0a51",
+  "admin_apk_url": "https://raw.githubusercontent.com/tndndnp-sudo/arenaaiai/arena/18f50696-arenaaiai/illsuion-gpt-admin.apk",
+  "admin_apk_size": 1632013,
+  "admin_apk_sha256": "7b22de09eee76c7e0b93c5c53f341b038600d3062b20427c70d4fbf07d391aa4"
+}

@@ -18,6 +18,7 @@ Scheme v2) Android APK (`iskra-ai.apk`) with zero external Android SDK required:
 import base64
 import datetime
 import hashlib
+import json
 import math
 import os
 import struct
@@ -38,8 +39,16 @@ ANDROID_ASSETS = ROOT / "android" / "app" / "src" / "main" / "assets"
 ANDROID_ADMIN_ASSETS = ROOT / "android" / "app" / "src" / "admin" / "assets"
 CACHE_DIR = ROOT / ".cache"
 
-VERSION_CODE = 6
-VERSION_NAME = "2.3.0"
+VERSION_CODE = 7
+VERSION_NAME = "2.4.0"
+MIN_REQUIRED_VERSION_CODE = 7
+RELEASE_REPO = "tndndnp-sudo/arenaaiai"
+RELEASE_BRANCH = "arena/18f50696-arenaaiai"
+RELEASE_CHANGELOG = (
+    "v2.4.0: MAX-мощность фонового обучения (80 тем/волна, 32 потока, 0 КД, глубокий поиск RU/EN Википедии + npm), "
+    "безлимитная память и вес БД (IndexedDB), граф связей тем и пошаговые рассуждения 💭 + локальный RAG для API, "
+    "а также обязательная система автообновления APK."
+)
 MIN_SDK = 24       # Android 7.0+
 TARGET_SDK = 34    # Android 14 (avoids forced API 35 edge-to-edge overlap)
 COMPILE_SDK = 34
@@ -603,14 +612,24 @@ class DexAssembler:
         WS = "Landroid/webkit/WebSettings;"
         WVC = "Landroid/webkit/WebViewClient;"
         WCC = "Landroid/webkit/WebChromeClient;"
+        DL = "Landroid/webkit/DownloadListener;"
+        INTENT = "Landroid/content/Intent;"
+        URI = "Landroid/net/Uri;"
         STR = "Ljava/lang/String;"
         URL = "file:///android_asset/index.html"
+        ACTION_VIEW = "android.intent.action.VIEW"
+        ALLOWED_RAW = f"https://raw.githubusercontent.com/{RELEASE_REPO}/"
+        ALLOWED_GH = f"https://github.com/{RELEASE_REPO}/"
         SRC_FILE = "MainActivity.java"
 
         self.add_string(URL)
+        self.add_string(ACTION_VIEW)
+        self.add_string(ALLOWED_RAW)
+        self.add_string(ALLOWED_GH)
         self.add_string(SRC_FILE)
         self.add_type(CLS)
         self.add_type(ACT)
+        self.add_type(DL)
 
         # Instance field
         F_WV = (CLS, "webView", WV)
@@ -620,6 +639,7 @@ class DexAssembler:
         M_INIT = (CLS, "<init>", "V", ())
         M_ONCREATE = (CLS, "onCreate", "V", (BND,))
         M_ONBACK = (CLS, "onBackPressed", "V", ())
+        M_ONDOWNLOAD = (CLS, "onDownloadStart", "V", (STR, STR, STR, STR, "J"))
         M_ONRESUME = (CLS, "onResume", "V", ())
         M_ONPAUSE = (CLS, "onPause", "V", ())
         M_ONDESTROY = (CLS, "onDestroy", "V", ())
@@ -633,6 +653,7 @@ class DexAssembler:
         M_ACT_ONDESTROY = (ACT, "onDestroy", "V", ())
         M_ACT_GETWIN = (ACT, "getWindow", WIN, ())
         M_ACT_SETVIEW = (ACT, "setContentView", "V", (VIEW,))
+        M_ACT_STARTACT = (ACT, "startActivity", "V", (INTENT,))
 
         M_WIN_STATUS = (WIN, "setStatusBarColor", "V", ("I",))
         M_WIN_NAV = (WIN, "setNavigationBarColor", "V", ("I",))
@@ -645,6 +666,7 @@ class DexAssembler:
         M_WV_GETSET = (WV, "getSettings", WS, ())
         M_WV_SETCLIENT = (WV, "setWebViewClient", "V", (WVC,))
         M_WV_SETCHROME = (WV, "setWebChromeClient", "V", (WCC,))
+        M_WV_SETDL = (WV, "setDownloadListener", "V", (DL,))
         M_WV_LOADURL = (WV, "loadUrl", "V", (STR,))
         M_WV_CANGOBACK = (WV, "canGoBack", "Z", ())
         M_WV_GOBACK = (WV, "goBack", "V", ())
@@ -663,17 +685,21 @@ class DexAssembler:
 
         M_WVC_INIT = (WVC, "<init>", "V", ())
         M_WCC_INIT = (WCC, "<init>", "V", ())
+        M_STR_STARTSWITH = (STR, "startsWith", "Z", (STR,))
+        M_URI_PARSE = (URI, "parse", URI, (STR,))
+        M_INTENT_INIT = (INTENT, "<init>", "V", (STR, URI))
 
         all_methods = [
-            M_INIT, M_ONCREATE, M_ONBACK, M_ONRESUME, M_ONPAUSE, M_ONDESTROY,
+            M_INIT, M_ONCREATE, M_ONBACK, M_ONDOWNLOAD, M_ONRESUME, M_ONPAUSE, M_ONDESTROY,
             M_ACT_INIT, M_ACT_ONCREATE, M_ACT_ONBACK, M_ACT_ONRESUME, M_ACT_ONPAUSE, M_ACT_ONDESTROY,
-            M_ACT_GETWIN, M_ACT_SETVIEW,
+            M_ACT_GETWIN, M_ACT_SETVIEW, M_ACT_STARTACT,
             M_WIN_STATUS, M_WIN_NAV, M_WIN_DECOR, M_VIEW_SYSUI, M_VIEW_OVERSCROLL,
-            M_WV_INIT, M_WV_BG, M_WV_GETSET, M_WV_SETCLIENT, M_WV_SETCHROME, M_WV_LOADURL,
+            M_WV_INIT, M_WV_BG, M_WV_GETSET, M_WV_SETCLIENT, M_WV_SETCHROME, M_WV_SETDL, M_WV_LOADURL,
             M_WV_CANGOBACK, M_WV_GOBACK, M_WV_ONRESUME, M_WV_ONPAUSE, M_WV_DESTROY,
             M_WS_JS, M_WS_DOM, M_WS_DB, M_WS_FILE, M_WS_FILE_URLS, M_WS_UNIV_URLS,
             M_WS_ZOOM, M_WS_BUILTIN_ZOOM,
             M_WVC_INIT, M_WCC_INIT,
+            M_STR_STARTSWITH, M_URI_PARSE, M_INTENT_INIT,
         ]
         for m in all_methods:
             self.add_method(*m)
@@ -734,6 +760,9 @@ class DexAssembler:
         def op_if_eqz(reg, rel_units):
             return [(reg << 8) | 0x38, rel_units & 0xFFFF]
 
+        def op_if_nez(reg, rel_units):
+            return [(reg << 8) | 0x39, rel_units & 0xFFFF]
+
         def op_iget_object(dst, obj, fld):
             assert 0 <= dst <= 15 and 0 <= obj <= 15
             return [(obj << 12) | (dst << 8) | 0x54, fi[fld]]
@@ -754,6 +783,7 @@ class DexAssembler:
         def inv_virtual(regs, meth): return op_invoke(0x6E, regs, meth)
         def inv_super(regs, meth): return op_invoke(0x6F, regs, meth)
         def inv_direct(regs, meth): return op_invoke(0x70, regs, meth)
+        def inv_static(regs, meth): return op_invoke(0x71, regs, meth)
 
         def pack_code_item(regs_size, ins_size, outs_size, insns: list[int]) -> bytes:
             hdr = struct.pack("<HHHHII", regs_size, ins_size, outs_size, 0, 0, len(insns))
@@ -809,6 +839,7 @@ class DexAssembler:
         c_oc += op_new_instance(1, WCC)
         c_oc += inv_direct([1], M_WCC_INIT)
         c_oc += inv_virtual([0, 1], M_WV_SETCHROME)
+        c_oc += inv_virtual([0, 4], M_WV_SETDL)           # wv.setDownloadListener(this)
 
         c_oc += op_const_string(1, URL)
         c_oc += inv_virtual([0, 1], M_WV_LOADURL)
@@ -889,8 +920,47 @@ class DexAssembler:
         )
         code_ondestroy = pack_code_item(2, 1, 1, c_od)
 
-        # Collect unique non-empty param type_lists
-        unique_param_lists = sorted({p[1] for p in sorted_protos if p[1]},
+        # ---- Method 7: onDownloadStart(String,String,String,String,long)V ----
+        #   regs=10, ins=7 (p0=v3 this, p1=v4 url, p2=v5 ua, p3=v6 cd, p4=v7 mime, p5=v8..v9 len), outs=3
+        #   0: if-eqz v4, +32 -> pc 32                   (2)
+        #   2: const-string v0, ALLOWED_RAW              (2)
+        #   4: invoke-virtual {v4, v0}, startsWith       (3)
+        #   7: move-result v1                            (1)
+        #   8: if-nez v1, +10 -> pc 18                   (2)
+        #  10: const-string v0, ALLOWED_GH               (2)
+        #  12: invoke-virtual {v4, v0}, startsWith       (3)
+        #  15: move-result v1                            (1)
+        #  16: if-eqz v1, +16 -> pc 32                   (2)
+        #  18: invoke-static {v4}, Uri.parse             (3)
+        #  21: move-result-object v0                     (1)
+        #  22: new-instance v1, Intent                   (2)
+        #  24: const-string v2, "android.intent.action.VIEW" (2)
+        #  26: invoke-direct {v1, v2, v0}, Intent.<init> (3)
+        #  29: invoke-virtual {v3, v1}, startActivity    (3)
+        #  32: return-void                               (1)
+        c_dl = (
+            op_if_eqz(4, 32 - 0)                         # pc 0..1 -> 32
+            + op_const_string(0, ALLOWED_RAW)            # pc 2..3
+            + inv_virtual([4, 0], M_STR_STARTSWITH)      # pc 4..6
+            + op_move_result(1)                          # pc 7
+            + op_if_nez(1, 18 - 8)                       # pc 8..9 -> 18
+            + op_const_string(0, ALLOWED_GH)             # pc 10..11
+            + inv_virtual([4, 0], M_STR_STARTSWITH)      # pc 12..14
+            + op_move_result(1)                          # pc 15
+            + op_if_eqz(1, 32 - 16)                      # pc 16..17 -> 32
+            + inv_static([4], M_URI_PARSE)               # pc 18..20
+            + op_move_result_object(0)                   # pc 21
+            + op_new_instance(1, INTENT)                 # pc 22..23
+            + op_const_string(2, ACTION_VIEW)            # pc 24..25
+            + inv_direct([1, 2, 0], M_INTENT_INIT)       # pc 26..28
+            + inv_virtual([3, 1], M_ACT_STARTACT)        # pc 29..31
+            + op_return_void()                           # pc 32
+        )
+        assert len(c_dl) == 33, f"Expected 33 code units, got {len(c_dl)}"
+        code_ondownload = pack_code_item(10, 7, 3, c_dl)
+
+        # Collect unique non-empty param type_lists (includes (DL,) reused by class_def.interfaces_off)
+        unique_param_lists = sorted({p[1] for p in sorted_protos if p[1]} | {(DL,)},
                                     key=lambda tup: tuple(ti[x] for x in tup))
 
         # Compute fixed header & ID table layout
@@ -931,12 +1001,13 @@ class DexAssembler:
         pad4(data)
         code_sec_off = data_off + len(data)
         code_blobs = [
-            (M_INIT, 0x10001, code_init),          # public constructor (24 B)
-            (M_ONBACK, 0x0001, code_onback),       # public (52 B)
-            (M_ONCREATE, 0x0004, code_oncreate),   # protected (204 B)
-            (M_ONPAUSE, 0x0004, code_onpause),     # protected (38 B + 2 pad)
-            (M_ONRESUME, 0x0004, code_onresume),   # protected (38 B + 2 pad)
-            (M_ONDESTROY, 0x0004, code_ondestroy), # protected (44 B -> ends 4-byte aligned!)
+            (M_INIT, 0x10001, code_init),            # public constructor (24 B)
+            (M_ONBACK, 0x0001, code_onback),         # public (52 B)
+            (M_ONCREATE, 0x0004, code_oncreate),     # protected
+            (M_ONDOWNLOAD, 0x0001, code_ondownload), # public DownloadListener.onDownloadStart (82 B + 2 pad)
+            (M_ONPAUSE, 0x0004, code_onpause),       # protected (38 B + 2 pad)
+            (M_ONRESUME, 0x0004, code_onresume),     # protected (38 B + 2 pad)
+            (M_ONDESTROY, 0x0004, code_ondestroy),   # protected (44 B -> ends 4-byte aligned!)
         ]
         code_offs = {}
         for mkey, _acc, blob in code_blobs:
@@ -960,6 +1031,7 @@ class DexAssembler:
             (M_ONBACK, 0x0001),
             (M_ONCREATE, 0x0004),
             (M_ONDESTROY, 0x0004),
+            (M_ONDOWNLOAD, 0x0001),
             (M_ONPAUSE, 0x0004),
             (M_ONRESUME, 0x0004),
         ], key=lambda x: mi[x[0]])
@@ -1014,14 +1086,14 @@ class DexAssembler:
         # class_def_item (32 bytes)
         out += struct.pack(
             "<IIIIIIII",
-            ti[CLS],          # class_idx
-            0x0001,           # ACC_PUBLIC
-            ti[ACT],          # superclass_idx
-            0,                # interfaces_off
-            si[SRC_FILE],     # source_file_idx
-            0,                # annotations_off
-            class_data_off,   # class_data_off
-            0,                # static_values_off
+            ti[CLS],            # class_idx
+            0x0001,             # ACC_PUBLIC
+            ti[ACT],            # superclass_idx
+            plist_offs[(DL,)],  # interfaces_off -> implements android.webkit.DownloadListener
+            si[SRC_FILE],       # source_file_idx
+            0,                  # annotations_off
+            class_data_off,     # class_data_off
+            0,                  # static_values_off
         )
         assert len(out) == data_off
         out += data
@@ -1435,8 +1507,39 @@ def build_edition(ed: dict, key, cert) -> Path:
     return out_apk
 
 
+def write_version_manifest(built_paths: dict[str, Path]) -> Path:
+    """Auto-generate db/version.json consumed by js/updater.js for mandatory force-updates."""
+    user_p = built_paths["user"]
+    admin_p = built_paths["admin"]
+    user_bytes = user_p.read_bytes()
+    admin_bytes = admin_p.read_bytes()
+    raw_base = f"https://raw.githubusercontent.com/{RELEASE_REPO}/{RELEASE_BRANCH}"
+
+    manifest = {
+        "schema": 1,
+        "latest_version_code": VERSION_CODE,
+        "latest_version_name": VERSION_NAME,
+        "min_required_version_code": MIN_REQUIRED_VERSION_CODE,
+        "force_update": True,
+        "title": "Срочное обновление",
+        "changelog": RELEASE_CHANGELOG,
+        "released_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "user_apk_url": f"{raw_base}/{user_p.name}",
+        "user_apk_size": len(user_bytes),
+        "user_apk_sha256": hashlib.sha256(user_bytes).hexdigest(),
+        "admin_apk_url": f"{raw_base}/{admin_p.name}",
+        "admin_apk_size": len(admin_bytes),
+        "admin_apk_sha256": hashlib.sha256(admin_bytes).hexdigest(),
+    }
+    out_path = ROOT / "db" / "version.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"\nGenerated update manifest: {out_path.relative_to(ROOT)} (v{VERSION_NAME}, code={VERSION_CODE}, force=true)")
+    return out_path
+
+
 def main():
-    print("=== Building illsuion gpt v2.3.0 Android APKs (User + Admin) ===")
+    print(f"=== Building illsuion gpt v{VERSION_NAME} Android APKs (User + Admin) ===")
     if not (ANDROID_ASSETS / "model" / "model_bundle.js").exists():
         raise FileNotFoundError("Missing model_bundle.js in Android assets. Run train.py first.")
 
@@ -1444,9 +1547,11 @@ def main():
     fp = cert.fingerprint(hashes.SHA256()).hex()
     print(f"Signing cert SHA-256: {fp[:32]}...")
 
+    built: dict[str, Path] = {}
     for ed in EDITIONS:
-        build_edition(ed, key, cert)
+        built[ed["key"]] = build_edition(ed, key, cert)
 
+    write_version_manifest(built)
     print("\nAll APKs signed with JAR v1 (SHA-256 + RSA) + APK Signature Scheme v2 (0x7109871a).")
 
 

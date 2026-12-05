@@ -23,7 +23,7 @@
           </div>
           <div>
             <div class="brand-name">illsuion gpt</div>
-            <div class="brand-sub" id="brandSub">v2.3 · Турбо + API</div>
+            <div class="brand-sub" id="brandSub">v2.4 · ∞ Память + Граф</div>
           </div>
         </div>
         <button id="btnCloseSidebar" class="icon-btn" title="Скрыть меню" aria-label="Скрыть меню">
@@ -143,12 +143,16 @@
             </svg>
           </div>
           <h1>illsuion gpt</h1>
-          <p>Локальные нейросети на устройстве, <strong>бесплатные LLM API на выбор</strong>, общая база GitHub, фоновое авто-обучение и <code>/Learn_how</code>.</p>
+          <p><strong>Безлимитная база (IndexedDB)</strong>, граф связей и рассуждения, <strong>MAX-обучение без КД</strong> (80 тем/волна) и бесплатные LLM API.</p>
           <div id="cloudNoteBanner" class="cloud-note-banner" style="display:none"></div>
 
           <div class="prompt-grid" id="promptGrid">
+            <button class="prompt-chip prompt-chip-accent" data-q="Как связаны нейросети и градиентный спуск?">
+              <span class="prompt-chip-tag">💭 Связь тем и размышление</span>
+              <span class="prompt-chip-text">Как связаны нейросети и градиентный спуск?</span>
+            </button>
             <button class="prompt-chip prompt-chip-accent" data-switch-api="1">
-              <span class="prompt-chip-tag">⚡ Новое · Бесплатные LLM</span>
+              <span class="prompt-chip-tag">⚡ Бесплатные LLM + RAG</span>
               <span class="prompt-chip-text">Выбрать API модель (без ключа и с ключом)</span>
             </button>
             <button class="prompt-chip prompt-chip-accent" data-prefill="/Learn_how&#10;&#10;как настроить ssh ключ для git&#10;&#10;что такое Docker">
@@ -239,7 +243,8 @@
           </div>
 
           <div class="composer-box">
-            <textarea id="inputBox" rows="1" placeholder="Задайте вопрос или /Learn_how + темы с новой строки…" autocomplete="off" spellcheck="true"></textarea>
+            <button type="button" id="btnThinkToggle" class="think-btn active" title="Режим размышлений: связывать несколько тем и строить выводы (вкл.)" aria-pressed="true">💭</button>
+            <textarea id="inputBox" rows="1" placeholder="Спросите, сравните (X vs Y) или /Learn_how + темы…" autocomplete="off" spellcheck="true"></textarea>
             <button id="btnSend" class="send-btn" disabled title="Отправить" aria-label="Отправить">
               <svg id="iconSend" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 19V5M5 12l7-7 7 7"/>
@@ -353,10 +358,13 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <!-- Edition config, Int8 neural weights & engines -->
+  <!-- Edition config, unlimited IndexedDB, force-updater, Int8 weights & engines -->
   <script src="js/app_config.js"></script>
+  <script src="js/storage_db.js"></script>
+  <script src="js/updater.js"></script>
   <script src="model/model_bundle.js"></script>
   <script src="js/neural_engine.js"></script>
+  <script src="js/reasoning_engine.js"></script>
   <script src="js/tools.js"></script>
   <script src="js/web_learner.js"></script>
   <script src="js/cloud_sync.js"></script>

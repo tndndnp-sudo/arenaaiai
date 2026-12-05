@@ -6,9 +6,11 @@ window.__ILLSUION_CONFIG__ = {
   appName: "illsuion gpt",
   edition: "user",
   isAdmin: false,
-  version: "2.3.0",
+  version: "2.4.0",
+  versionCode: 7,
   defaultRepo: "tndndnp-sudo/arenaaiai",
   defaultBranch: "arena/18f50696-arenaaiai",
   defaultDbPath: "db/knowledge_base.json",
+  versionPath: "db/version.json",
   maxGptTokens: 10000,
 };

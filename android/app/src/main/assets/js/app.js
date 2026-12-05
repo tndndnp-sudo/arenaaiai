@@ -9,7 +9,7 @@
       edition: "user",
       isAdmin: false,
       appName: "illsuion gpt",
-      version: "2.2.0",
+      version: "2.3.0",
       defaultRepo: "tndndnp-sudo/arenaaiai",
       defaultBranch: "arena/18f50696-arenaaiai",
       defaultDbPath: "db/knowledge_base.json",
@@ -422,7 +422,7 @@
     }
     const brandSub = document.getElementById("brandSub");
     if (brandSub) {
-      brandSub.textContent = state.internetEnabled ? "v2.2 · Локально + API" : "v2.2 · Офлайн";
+      brandSub.textContent = state.internetEnabled ? "v2.3 · Турбо + API" : "v2.3 · Офлайн";
     }
     if (autoLearner) autoLearner.onEnvironmentChange();
     updateComposerHint();
@@ -1623,7 +1623,7 @@
     );
     if (existingIdx >= 0) state.customKB[existingIdx] = entry;
     else state.customKB.unshift(entry);
-    const persisted = lsSet(STORAGE_KEYS.customKB, state.customKB);
+    const persisted = opts.skipPersist ? true : lsSet(STORAGE_KEYS.customKB, state.customKB);
     customCountBadge.textContent = String(state.customKB.length);
     return Object.assign({ persisted }, entry);
   }
@@ -2205,18 +2205,116 @@
 
   function renderAutoCountdown(snap) {
     if (!snap) return "";
-    if (snap.running) return snap.currentActivity || "Ищу информацию…";
+    if (snap.running) return snap.currentActivity || "Ищу и обучаю волну…";
     if (!snap.cfg.enabled) return "На паузе — включите переключатель справа";
+    if (snap.cfg.stopAtCap && snap.autoCount >= snap.cfg.maxEntries) {
+      return `Достигнут лимит ${snap.cfg.maxEntries} тем (можно увеличить в настройках)`;
+    }
     if (!state.internetEnabled || snap.status === "offline") return "Ожидает включения интернета («Сеть»)";
     if (snap.nextRunAt > Date.now()) {
-      const sec = Math.max(1, Math.ceil((snap.nextRunAt - Date.now()) / 1000));
-      const base = snap.status === "backoff" ? "Повтор после ошибки через" : "Следующая тема через";
-      return `${base} ${sec} с`;
+      const remMs = snap.nextRunAt - Date.now();
+      if (snap.status === "backoff") {
+        return `Повтор после сбоя сети через ${Math.max(1, Math.ceil(remMs / 1000))} с`;
+      }
+      if (snap.cfg.intervalSec === 0) return "Без КД · запуск следующей волны…";
+      return `Следующая волна через ${Math.max(1, Math.ceil(remMs / 1000))} с`;
     }
-    return "Готово к поиску…";
+    return snap.cfg.intervalSec === 0 ? "Без КД · готово к запуску…" : "Готово к поиску…";
   }
 
-  function renderAutoLearnBody() {
+  function renderAutoLogHtml(snap) {
+    if (!snap.log.length) {
+      return `<div style="font-size:13px;color:var(--text-muted);padding:10px 0">Пока нет записей. Нажмите <strong>«⚡ Запустить волну»</strong> — сразу пойдёт пачка из ${snap.cfg.batchSize} запросов.</div>`;
+    }
+    return (
+      `<div class="custom-list">` +
+      snap.log.map((it) => {
+        if (it.ok) {
+          const bStr = webLearner ? webLearner.formatBytes(it.bytes || 0) : "";
+          return (
+            `<div class="custom-card">` +
+            `<div class="custom-card-body">` +
+            `<div class="custom-card-q"><span class="learn-tag-auto">АВТО</span>${escHtml(it.title)}</div>` +
+            `<div class="custom-card-meta">${fmtTimeShort(it.ts)} · ${escHtml(it.source || "Сеть")}${bStr ? " · " + bStr : ""} · Adam ${escHtml(it.lossText || "ok")}</div>` +
+            `</div>` +
+            `<div class="card-actions">` +
+            `<button class="btn-mini-accent" data-auto-ask="${escHtml(it.query || it.title)}" title="Спросить ИИ об этой теме">Спросить</button>` +
+            `</div></div>`
+          );
+        }
+        return (
+          `<div class="custom-card card-muted">` +
+          `<div class="custom-card-body">` +
+          `<div class="custom-card-q"><span class="learn-tag-off">ПРОПУСК</span>${escHtml(it.title || "Поиск")}</div>` +
+          `<div class="custom-card-meta">${fmtTimeShort(it.ts)} · ${escHtml(it.error || "ошибка сети")}</div>` +
+          `</div></div>`
+        );
+      }).join("") +
+      `</div>`
+    );
+  }
+
+  function patchAutoStatusInPlace(snap) {
+    const body = document.getElementById("autoLearnBody");
+    if (!body || !body.querySelector("#autoStatusRoot")) return false;
+    const isBusy = snap.running;
+    const isOn = snap.cfg.enabled && state.internetEnabled && snap.status !== "offline";
+    const dot = body.querySelector("#autoHeroDot");
+    if (dot) dot.className = "auto-dot" + (isBusy ? " busy" : snap.status === "backoff" ? " warn" : isOn ? " on" : "");
+    const titleEl = body.querySelector("#autoHeroTitleTxt");
+    if (titleEl) {
+      titleEl.textContent = isBusy
+        ? `Турбо-волна #${(snap.wave && snap.wave.id) || 1} (${snap.cfg.concurrency} паралл.)`
+        : snap.cfg.enabled
+          ? (state.internetEnabled ? (snap.cfg.intervalSec === 0 ? "Турбо без КД активно" : "Фоновое обучение активно") : "Ожидает сеть (Офлайн)")
+          : "Фоновое обучение на паузе";
+    }
+    const cd = body.querySelector("#autoCountdownLine");
+    if (cd) cd.textContent = renderAutoCountdown(snap);
+    const chk = body.querySelector("#chkAutoMaster");
+    if (chk && chk.checked !== snap.cfg.enabled) chk.checked = snap.cfg.enabled;
+
+    const w = snap.wave || { target: 0, done: 0, learned: 0, inFlight: 0 };
+    const pct = w.target > 0 ? Math.min(100, Math.round((w.done / w.target) * 100)) : 0;
+    const pw = body.querySelector("#autoWaveWrap");
+    if (pw) {
+      pw.style.display = isBusy ? "flex" : "none";
+      const fill = body.querySelector("#autoWaveFill");
+      const lbl = body.querySelector("#autoWaveLbl");
+      if (fill) fill.style.width = `${pct}%`;
+      if (lbl) lbl.textContent = `${w.done}/${w.target} (${pct}%) · +${w.learned} выуч. · в полёте: ${w.inFlight}`;
+    }
+
+    const bytesTxt = webLearner ? webLearner.formatBytes(snap.stats.totalBytes || 0) : `${snap.stats.totalBytes || 0} B`;
+    const svMem = body.querySelector("#svAutoMem");
+    const svTot = body.querySelector("#svAutoTot");
+    const svRate = body.querySelector("#svAutoRate");
+    const svBytes = body.querySelector("#svAutoBytes");
+    if (svMem) svMem.textContent = `${snap.autoCount}/${snap.cfg.maxEntries}`;
+    if (svTot) svTot.textContent = String(snap.stats.totalLearned || 0);
+    if (svRate) svRate.textContent = snap.ratePerMin > 0 ? `${snap.ratePerMin}/м` : "0/м";
+    if (svBytes) svBytes.textContent = bytesTxt;
+
+    const btnNow = body.querySelector("#btnAutoNow");
+    if (btnNow) {
+      btnNow.disabled = isBusy;
+      btnNow.textContent = isBusy ? `⏳ Волна: ${w.done}/${w.target} (+${w.learned})` : `⚡ Запустить волну (+${snap.cfg.batchSize})`;
+    }
+    const btnStop = body.querySelector("#btnAutoStop");
+    if (btnStop) btnStop.style.display = isBusy ? "inline-flex" : "none";
+    const btnPurge = body.querySelector("#btnAutoPurge");
+    if (btnPurge) {
+      btnPurge.style.display = snap.autoCount > 0 ? "inline-flex" : "none";
+      btnPurge.textContent = `Удалить авто (${snap.autoCount})`;
+    }
+    const lt = body.querySelector("#autoLogTitle");
+    if (lt) lt.textContent = `Журнал волн (последние ${snap.log.length} · ~${snap.storageKB} КБ)`;
+    const lc = body.querySelector("#autoLogWrap");
+    if (lc) lc.innerHTML = renderAutoLogHtml(snap);
+    return true;
+  }
+
+  function renderAutoLearnBody(forceRebuild) {
     if (!autoLearner) return;
     const snap = autoLearner.getSnapshot();
     const modal = document.getElementById("autoLearnModal");
@@ -2229,119 +2327,106 @@
     if (!body) return;
 
     if (autoTab === "status") {
+      if (!forceRebuild && patchAutoStatusInPlace(snap)) return;
+
       const isBusy = snap.running;
       const isOn = snap.cfg.enabled && state.internetEnabled && snap.status !== "offline";
       const dotCls = "auto-dot" + (isBusy ? " busy" : snap.status === "backoff" ? " warn" : isOn ? " on" : "");
       const statusTitle = isBusy
-        ? "Идёт обучение прямо сейчас"
+        ? `Турбо-волна #${(snap.wave && snap.wave.id) || 1} (${snap.cfg.concurrency} паралл.)`
         : snap.cfg.enabled
-          ? (state.internetEnabled ? "Фоновое обучение активно" : "Ожидает сеть (Офлайн)")
+          ? (state.internetEnabled ? (snap.cfg.intervalSec === 0 ? "Турбо без КД активно" : "Фоновое обучение активно") : "Ожидает сеть (Офлайн)")
           : "Фоновое обучение на паузе";
       const bytesTxt = webLearner ? webLearner.formatBytes(snap.stats.totalBytes || 0) : `${snap.stats.totalBytes || 0} B`;
-      const qTotal = snap.cfg.customQueue.length + snap.missedCount + snap.relatedCount;
-
-      const logHtml = snap.log.length === 0
-        ? `<div style="font-size:13px;color:var(--text-muted);padding:10px 0">Пока нет записей. Нажмите <strong>«Изучить тему сейчас»</strong> или просто подождите — первая тема скачается автоматически.</div>`
-        : `<div class="custom-list">` +
-          snap.log.map((it) => {
-            if (it.ok) {
-              const bStr = webLearner ? webLearner.formatBytes(it.bytes || 0) : "";
-              return (
-                `<div class="custom-card">` +
-                `<div class="custom-card-body">` +
-                `<div class="custom-card-q"><span class="learn-tag-auto">АВТО</span>${escHtml(it.title)}</div>` +
-                `<div class="custom-card-meta">${fmtTimeShort(it.ts)} · ${escHtml(it.source || "Сеть")}${bStr ? " · " + bStr : ""} · Adam ${escHtml(it.lossText || "ok")}</div>` +
-                `</div>` +
-                `<div class="card-actions">` +
-                `<button class="btn-mini-accent" data-auto-ask="${escHtml(it.query || it.title)}" title="Спросить ИИ об этой теме">Спросить</button>` +
-                `</div></div>`
-              );
-            }
-            return (
-              `<div class="custom-card card-muted">` +
-              `<div class="custom-card-body">` +
-              `<div class="custom-card-q"><span class="learn-tag-off">ПРОПУСК</span>${escHtml(it.title || "Поиск")}</div>` +
-              `<div class="custom-card-meta">${fmtTimeShort(it.ts)} · ${escHtml(it.error || "ошибка сети")}</div>` +
-              `</div></div>`
-            );
-          }).join("") +
-          `</div>`;
+      const w = snap.wave || { target: 0, done: 0, learned: 0, inFlight: 0 };
+      const pct = w.target > 0 ? Math.min(100, Math.round((w.done / w.target) * 100)) : 0;
+      const modeBadge = snap.cfg.intervalSec === 0
+        ? `⚡ Без КД · ${snap.cfg.batchSize} тем/волна · ${snap.cfg.concurrency} потоков`
+        : `КД ${snap.cfg.intervalSec} с · ${snap.cfg.batchSize} тем/волна · ${snap.cfg.concurrency} потоков`;
 
       body.innerHTML =
+        `<div id="autoStatusRoot" style="display:flex;flex-direction:column;gap:12px">` +
         `<div class="auto-hero">` +
         `<div style="min-width:0">` +
-        `<div class="auto-hero-title"><span class="${dotCls}"></span><span>${statusTitle}</span></div>` +
+        `<div class="auto-hero-title"><span id="autoHeroDot" class="${dotCls}"></span><span id="autoHeroTitleTxt">${escHtml(statusTitle)}</span></div>` +
         `<div id="autoCountdownLine" class="auto-hero-sub">${escHtml(renderAutoCountdown(snap))}</div>` +
+        `<div class="auto-hero-badge">${escHtml(modeBadge)}</div>` +
         `</div>` +
         `<label class="switch-toggle" title="Включить или поставить на паузу авто-обучение">` +
         `<input type="checkbox" id="chkAutoMaster" ${snap.cfg.enabled ? "checked" : ""}>` +
         `<span class="switch-slider"></span>` +
         `</label></div>` +
 
+        `<div id="autoWaveWrap" class="auto-wave-wrap" style="display:${isBusy ? "flex" : "none"}">` +
+        `<div class="auto-wave-track"><div id="autoWaveFill" class="auto-wave-fill" style="width:${pct}%"></div></div>` +
+        `<div id="autoWaveLbl" class="auto-wave-lbl">${w.done}/${w.target} (${pct}%) · +${w.learned} выуч. · в полёте: ${w.inFlight}</div>` +
+        `</div>` +
+
         `<div class="stat-grid">` +
-        `<div class="stat-card"><div class="stat-val">${snap.autoCount}/${snap.cfg.maxEntries}</div><div class="stat-lbl">В памяти</div></div>` +
-        `<div class="stat-card"><div class="stat-val">${snap.stats.totalLearned || 0}</div><div class="stat-lbl">Всего выучено</div></div>` +
-        `<div class="stat-card"><div class="stat-val">${escHtml(bytesTxt)}</div><div class="stat-lbl">Скачано</div></div>` +
-        `<div class="stat-card"><div class="stat-val">${qTotal}</div><div class="stat-lbl">В очереди</div></div>` +
+        `<div class="stat-card"><div id="svAutoMem" class="stat-val">${snap.autoCount}/${snap.cfg.maxEntries}</div><div class="stat-lbl">В памяти</div></div>` +
+        `<div class="stat-card"><div id="svAutoTot" class="stat-val">${snap.stats.totalLearned || 0}</div><div class="stat-lbl">Всего выучено</div></div>` +
+        `<div class="stat-card"><div id="svAutoRate" class="stat-val">${snap.ratePerMin > 0 ? snap.ratePerMin + "/м" : "0/м"}</div><div class="stat-lbl">Скорость</div></div>` +
+        `<div class="stat-card"><div id="svAutoBytes" class="stat-val">${escHtml(bytesTxt)}</div><div class="stat-lbl">Скачано</div></div>` +
         `</div>` +
 
         `<div class="btn-row">` +
-        `<button id="btnAutoNow" class="btn-primary" ${isBusy ? "disabled" : ""}>${isBusy ? "⏳ Ищу и обучаю…" : "⚡ Изучить тему сейчас"}</button>` +
-        (snap.log.length ? `<button id="btnAutoClearLog" class="btn-secondary">Очистить журнал</button>` : "") +
-        (snap.autoCount > 0 ? `<button id="btnAutoPurge" class="btn-secondary">Удалить авто-знания (${snap.autoCount})</button>` : "") +
+        `<button id="btnAutoNow" class="btn-primary" ${isBusy ? "disabled" : ""}>${isBusy ? `⏳ Волна: ${w.done}/${w.target} (+${w.learned})` : `⚡ Запустить волну (+${snap.cfg.batchSize})`}</button>` +
+        `<button id="btnAutoStop" class="btn-secondary" style="display:${isBusy ? "inline-flex" : "none"}">⏹ Стоп</button>` +
+        `<button id="btnAutoClearLog" class="btn-secondary">Очистить журнал</button>` +
+        `<button id="btnAutoPurge" class="btn-secondary" style="display:${snap.autoCount > 0 ? "inline-flex" : "none"}">Удалить авто (${snap.autoCount})</button>` +
         `</div>` +
 
-        `<div class="xray-title" style="margin-top:4px">Журнал фонового обучения (последние ${snap.log.length})</div>` +
-        logHtml +
+        `<div id="autoLogTitle" class="xray-title" style="margin-top:2px">Журнал волн (последние ${snap.log.length} · ~${snap.storageKB} КБ)</div>` +
+        `<div id="autoLogWrap">${renderAutoLogHtml(snap)}</div>` +
 
         `<div class="auto-note">` +
-        `Работает автоматически по HTTPS, <strong>пока приложение открыто</strong> и включена кнопка «Сеть». ` +
-        `Ручные записи, <code>/Learn_how</code> и облачная база GitHub никогда не удаляются автоматически. ` +
-        `При сворачивании приложения или блокировке экрана Android приостанавливает таймеры для экономии батареи — обучение сразу продолжится при возврате.` +
-        `</div>`;
+        `<strong>Турбо-режим:</strong> в каждой волне одновременно запускается <strong>${snap.cfg.batchSize}</strong> тем (${snap.cfg.concurrency} параллельных HTTPS-запросов, включая batch-запросы по 20 статей Википедии за раз) и сразу после завершения без КД стартует следующая волна. ` +
+        `Ручные записи, <code>/Learn_how</code> и облачная база GitHub никогда не удаляются. Бесплатные LLM API в фоне не тратятся (чтобы не словить бан по лимиту).` +
+        `</div></div>`;
 
       document.getElementById("chkAutoMaster").addEventListener("change", (ev) => {
         if (ev.target.checked) {
           if (!state.internetEnabled) applyInternet(true);
-          autoLearner.start(2500);
-          showToast("Фоновое авто-обучение включено");
+          autoLearner.start(120);
+          showToast("Турбо-обучение запущено!");
         } else {
           autoLearner.pause();
-          showToast("Фоновое авто-обучение на паузе");
+          showToast("Фоновое обучение на паузе");
         }
       });
 
       document.getElementById("btnAutoNow").addEventListener("click", async () => {
         if (!state.internetEnabled) applyInternet(true);
-        const r = await autoLearner.runOneCycle({ manual: true });
-        if (r && r.ok) showToast(`Выучила: ${r.title}`);
+        const r = await autoLearner.runTurboWave({ manual: true });
+        if (r && r.ok) showToast(`Волна завершена: +${r.learned} тем за ${r.elapsedSec.toFixed(1)} с!`);
         else if (r && r.error && !r.aborted) showToast(r.error);
       });
 
-      const clrLog = document.getElementById("btnAutoClearLog");
-      if (clrLog) clrLog.addEventListener("click", () => autoLearner.clearLog());
+      document.getElementById("btnAutoStop").addEventListener("click", () => {
+        autoLearner.pause();
+        showToast("Волна остановлена");
+      });
 
-      const purgeBtn = document.getElementById("btnAutoPurge");
-      if (purgeBtn) {
-        purgeBtn.addEventListener("click", () => {
-          const before = state.customKB.length;
-          state.customKB = state.customKB.filter((x) => !x.autoLearned);
-          const removed = before - state.customKB.length;
-          lsSet(STORAGE_KEYS.customKB, state.customKB);
-          customCountBadge.textContent = String(state.customKB.length);
-          applyAutoIndicators(autoLearner.getSnapshot());
-          showToast(`Удалено авто-знаний: ${removed} (ручные сохранены)`);
-        });
-      }
+      document.getElementById("btnAutoClearLog").addEventListener("click", () => autoLearner.clearLog());
 
-      body.querySelectorAll("[data-auto-ask]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const q = btn.dataset.autoAsk;
-          modal.classList.remove("open");
-          stopAutoCountdown();
-          if (state.mode !== "hybrid") applyMode("hybrid");
-          sendMessage(q);
-        });
+      document.getElementById("btnAutoPurge").addEventListener("click", () => {
+        const before = state.customKB.length;
+        state.customKB = state.customKB.filter((x) => !x.autoLearned);
+        const removed = before - state.customKB.length;
+        lsSet(STORAGE_KEYS.customKB, state.customKB);
+        customCountBadge.textContent = String(state.customKB.length);
+        applyAutoIndicators(autoLearner.getSnapshot());
+        showToast(`Удалено авто-знаний: ${removed} (ручные сохранены)`);
+      });
+
+      document.getElementById("autoLogWrap").addEventListener("click", (ev) => {
+        const btn = ev.target.closest("[data-auto-ask]");
+        if (!btn) return;
+        const q = btn.dataset.autoAsk;
+        modal.classList.remove("open");
+        stopAutoCountdown();
+        if (state.mode !== "hybrid") applyMode("hybrid");
+        sendMessage(q);
       });
       return;
     }
@@ -2355,30 +2440,53 @@
 
     body.innerHTML =
       `<div class="field-grid-2">` +
-      `<div class="field"><label for="selAutoInterval">Интервал поиска</label>` +
+      `<div class="field"><label for="selAutoInterval">Пауза (КД) между волнами</label>` +
       `<select id="selAutoInterval" class="auto-select">` +
-      `<option value="15"${c.intervalSec === 15 ? " selected" : ""}>Каждые 15 сек (быстро)</option>` +
-      `<option value="45"${c.intervalSec === 45 ? " selected" : ""}>Каждые 45 сек (обычно)</option>` +
-      `<option value="120"${c.intervalSec === 120 ? " selected" : ""}>Каждые 2 мин (экономно)</option>` +
-      `<option value="300"${c.intervalSec === 300 ? " selected" : ""}>Каждые 5 мин (тихо)</option>` +
+      `<option value="0"${c.intervalSec === 0 ? " selected" : ""}>⚡ Без КД — непрерывно (по умолч.)</option>` +
+      `<option value="3"${c.intervalSec === 3 ? " selected" : ""}>3 сек (очень быстро)</option>` +
+      `<option value="10"${c.intervalSec === 10 ? " selected" : ""}>10 сек (быстро)</option>` +
+      `<option value="30"${c.intervalSec === 30 ? " selected" : ""}>30 сек (умеренно)</option>` +
+      `<option value="120"${c.intervalSec === 120 ? " selected" : ""}>2 мин (экономно)</option>` +
       `</select></div>` +
-      `<div class="field"><label for="selAutoMax">Лимит авто-тем (старые заменяются)</label>` +
+      `<div class="field"><label for="selAutoBatch">Тем за одну волну</label>` +
+      `<select id="selAutoBatch" class="auto-select">` +
+      `<option value="10"${c.batchSize === 10 ? " selected" : ""}>10 тем / волна</option>` +
+      `<option value="20"${c.batchSize === 20 ? " selected" : ""}>20 тем / волна</option>` +
+      `<option value="30"${c.batchSize === 30 ? " selected" : ""}>30 тем / волна (по умолч.)</option>` +
+      `<option value="40"${c.batchSize === 40 ? " selected" : ""}>40 тем / волна (турбо)</option>` +
+      `<option value="50"${c.batchSize === 50 ? " selected" : ""}>50 тем / волна (макс)</option>` +
+      `<option value="60"${c.batchSize === 60 ? " selected" : ""}>60 тем / волна (экстрим)</option>` +
+      `</select></div>` +
+      `</div>` +
+
+      `<div class="field-grid-2">` +
+      `<div class="field"><label for="selAutoConc">Параллельных запросов сразу</label>` +
+      `<select id="selAutoConc" class="auto-select">` +
+      `<option value="4"${c.concurrency === 4 ? " selected" : ""}>4 потока (бережно)</option>` +
+      `<option value="8"${c.concurrency === 8 ? " selected" : ""}>8 потоков</option>` +
+      `<option value="16"${c.concurrency === 16 ? " selected" : ""}>16 потоков (по умолч.)</option>` +
+      `<option value="24"${c.concurrency === 24 ? " selected" : ""}>24 потока (быстро)</option>` +
+      `<option value="32"${c.concurrency === 32 ? " selected" : ""}>32 потока (макс)</option>` +
+      `</select></div>` +
+      `<div class="field"><label for="selAutoMax">Лимит авто-тем в памяти</label>` +
       `<select id="selAutoMax" class="auto-select">` +
-      `<option value="50"${c.maxEntries === 50 ? " selected" : ""}>50 тем</option>` +
-      `<option value="120"${c.maxEntries === 120 ? " selected" : ""}>120 тем (по умолч.)</option>` +
-      `<option value="250"${c.maxEntries === 250 ? " selected" : ""}>250 тем</option>` +
-      `<option value="500"${c.maxEntries === 500 ? " selected" : ""}>500 тем</option>` +
+      `<option value="150"${c.maxEntries === 150 ? " selected" : ""}>150 тем</option>` +
+      `<option value="300"${c.maxEntries === 300 ? " selected" : ""}>300 тем</option>` +
+      `<option value="500"${c.maxEntries === 500 ? " selected" : ""}>500 тем (по умолч.)</option>` +
+      `<option value="1000"${c.maxEntries === 1000 ? " selected" : ""}>1 000 тем</option>` +
+      `<option value="1500"${c.maxEntries === 1500 ? " selected" : ""}>1 500 тем (авто-очистка по квоте)</option>` +
       `</select></div>` +
       `</div>` +
 
       `<div class="field"><label>Откуда брать темы</label>` +
       `<div class="auto-checks">` +
       `<label><input type="checkbox" id="chkSrcMissed" ${c.useMissed ? "checked" : ""}> Неотвеченные вопросы из чата (${snap.missedCount} в очереди)</label>` +
-      `<label><input type="checkbox" id="chkSrcCurr" ${c.useCurriculum ? "checked" : ""}> Подборка полезных тем (100+ по категориям ниже)</label>` +
-      `<label><input type="checkbox" id="chkSrcTrend" ${c.useWikiTrending ? "checked" : ""}> Популярные статьи дня в Википедии</label>` +
-      `<label><input type="checkbox" id="chkSrcRand" ${c.useWikiRandom ? "checked" : ""}> Случайные статьи Википедии (бесконечно) + связанные</label>` +
-      `<label><input type="checkbox" id="chkSrcPkg" ${c.usePackages ? "checked" : ""}> IT-библиотеки (PyPI / npm / GitHub)</label>` +
-      `<label><input type="checkbox" id="chkAutoToast" ${c.showToasts ? "checked" : ""}> Показывать уведомление после каждой выученной темы</label>` +
+      `<label><input type="checkbox" id="chkSrcCurr" ${c.useCurriculum ? "checked" : ""}> Подборка полезных тем (108 по категориям ниже)</label>` +
+      `<label><input type="checkbox" id="chkSrcTrend" ${c.useWikiTrending ? "checked" : ""}> Популярные статьи дня в Википедии (пачками)</label>` +
+      `<label><input type="checkbox" id="chkSrcRand" ${c.useWikiRandom ? "checked" : ""}> Случайные статьи Википедии (по 20 за запрос!) + связанные</label>` +
+      `<label><input type="checkbox" id="chkSrcPkg" ${c.usePackages ? "checked" : ""}> IT-библиотеки (60 PyPI/npm + живой поиск npm)</label>` +
+      `<label><input type="checkbox" id="chkStopAtCap" ${c.stopAtCap ? "checked" : ""}> Останавливаться при достижении лимита тем (иначе обновляет бесконечно)</label>` +
+      `<label><input type="checkbox" id="chkAutoToast" ${c.showToasts ? "checked" : ""}> Показывать уведомление после каждой волны</label>` +
       `<label><input type="checkbox" id="chkKeepAwake" ${c.keepAwake ? "checked" : ""}> Не гасить экран во время обучения (если поддерживается)</label>` +
       `</div></div>` +
 
@@ -2387,7 +2495,7 @@
 
       `<div class="field"><label for="txtAutoQueue">Добавить свои темы или https:// ссылки в очередь (по одной в строке)</label>` +
       `<textarea id="txtAutoQueue" rows="3" placeholder="например:&#10;как работает блокчейн&#10;история Японии&#10;https://ru.wikipedia.org/wiki/Марс"></textarea>` +
-      `<small>Сейчас в личной очереди: <strong>${c.customQueue.length}</strong>${c.customQueue.length ? " (" + escHtml(c.customQueue.slice(0, 3).join(", ")) + (c.customQueue.length > 3 ? "…" : "") + ")" : ""} · Занято памятью localStorage: ~<strong>${snap.storageKB} КБ</strong></small></div>` +
+      `<small>В личной очереди: <strong>${c.customQueue.length}</strong>${c.customQueue.length ? " (" + escHtml(c.customQueue.slice(0, 3).join(", ")) + (c.customQueue.length > 3 ? "…" : "") + ")" : ""} · Память localStorage: ~<strong>${snap.storageKB} / ${c.maxStorageKB} КБ</strong></small></div>` +
 
       `<div class="btn-row">` +
       `<button id="btnAutoSaveSettings" class="btn-primary">Сохранить настройки</button>` +
@@ -2410,7 +2518,10 @@
       const rawQ = document.getElementById("txtAutoQueue").value.trim();
       autoLearner.updateConfig({
         intervalSec: Number(document.getElementById("selAutoInterval").value),
+        batchSize: Number(document.getElementById("selAutoBatch").value),
+        concurrency: Number(document.getElementById("selAutoConc").value),
         maxEntries: Number(document.getElementById("selAutoMax").value),
+        stopAtCap: document.getElementById("chkStopAtCap").checked,
         useMissed: document.getElementById("chkSrcMissed").checked,
         useCurriculum: document.getElementById("chkSrcCurr").checked,
         useWikiTrending: document.getElementById("chkSrcTrend").checked,
@@ -2422,14 +2533,14 @@
       });
       const added = rawQ ? autoLearner.addCustomTopics(rawQ) : 0;
       document.getElementById("txtAutoQueue").value = "";
-      showToast(added ? `Сохранено! Добавлено в очередь: ${added}` : "Настройки авто-обучения сохранены");
+      showToast(added ? `Сохранено! Добавлено в очередь: ${added}` : "Настройки турбо-обучения сохранены");
       autoTab = "status";
-      renderAutoLearnBody();
+      renderAutoLearnBody(true);
     });
 
     document.getElementById("btnAutoResetTried").addEventListener("click", () => {
       autoLearner.resetTried();
-      renderAutoLearnBody();
+      renderAutoLearnBody(true);
       showToast("История просмотренных тем сброшена");
     });
   }
@@ -2462,7 +2573,7 @@
       return;
     }
     if (tab) autoTab = tab;
-    renderAutoLearnBody();
+    renderAutoLearnBody(true);
     const modal = document.getElementById("autoLearnModal");
     if (modal) modal.classList.add("open");
     startAutoCountdown();
@@ -2474,7 +2585,7 @@
       const b = ev.target.closest("[data-autotab]");
       if (!b) return;
       autoTab = b.dataset.autotab;
-      renderAutoLearnBody();
+      renderAutoLearnBody(true);
     });
   }
   const btnAutoTop = document.getElementById("btnAutoTop");
@@ -2889,6 +3000,10 @@
         return Boolean(ov && ov.classList.contains("open"));
       },
       saveLearnedEntry: (draft) => addCustomKnowledge(draft.questions, draft.answer, draft),
+      flushCustomKB: () => {
+        customCountBadge.textContent = String(state.customKB.length);
+        return lsSet(STORAGE_KEYS.customKB, state.customKB);
+      },
       onCustomKBPruned: (nextList) => {
         state.customKB = nextList;
         lsSet(STORAGE_KEYS.customKB, state.customKB);

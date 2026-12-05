@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Lightweight local HTTP preview server for illsuion gpt v2.2.0.
+Lightweight local HTTP preview server for illsuion gpt v2.3.0.
 - Serves android/app/src/main/assets/ on 0.0.0.0:8000
 - Supports ?admin=1 preview mode overlaying android/app/src/admin/assets/ (lock screen + DB editor)
 - Injects preview-only download buttons for illsuion-gpt.apk (User) & illsuion-gpt-admin.apk (Admin)
@@ -174,7 +174,7 @@ def _build_preview_html(is_admin: bool = False) -> bytes:
         mb = USER_APK_PATH.stat().st_size / (1024 * 1024)
         buttons.append(
             f'<a class="apk-dl-btn" href="illsuion-gpt.apk" download="illsuion-gpt.apk" '
-            f'title="Скачать illsuion gpt APK для пользователей (v2.2.0)">'
+            f'title="Скачать illsuion gpt APK для пользователей (v2.3.0)">'
             f'{dl_icon}<span>APK</span><span class="apk-dl-size">· {mb:.2f} МБ</span></a>'
         )
     if ADMIN_APK_PATH.exists():
@@ -356,7 +356,7 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
 def main():
     with ThreadingHTTPServer(("0.0.0.0", PORT), IllsuionHandler) as httpd:
-        print(f"illsuion gpt v2.2.0 preview serving {ASSETS_DIR} on http://0.0.0.0:{PORT}", flush=True)
+        print(f"illsuion gpt v2.3.0 preview serving {ASSETS_DIR} on http://0.0.0.0:{PORT}", flush=True)
         httpd.serve_forever()
 
 

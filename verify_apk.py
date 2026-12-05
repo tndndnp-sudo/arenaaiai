@@ -28,15 +28,15 @@ EXPECTED_EDITIONS = {
     "illsuion-gpt.apk": {
         "pkg": "com.illsuion.gpt",
         "app_name": "illsuion gpt",
-        "ver_code": "5",
-        "ver_name": "2.2.0",
+        "ver_code": "6",
+        "ver_name": "2.3.0",
         "is_admin": False,
     },
     "illsuion-gpt-admin.apk": {
         "pkg": "com.illsuion.gpt.admin",
         "app_name": "illsuion gpt Admin",
-        "ver_code": "5",
-        "ver_name": "2.2.0-admin",
+        "ver_code": "6",
+        "ver_name": "2.3.0-admin",
         "is_admin": True,
     },
 }

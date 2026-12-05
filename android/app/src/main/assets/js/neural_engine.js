@@ -333,13 +333,19 @@
       return { z, words, wordAtt, knownRatio, hasFeatures: M > 0 };
     }
 
-    predict(text, customEntries) {
+    predict(text, customEntries, opts) {
       const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
       const enc = this.encode(text);
       const normQ = normalizeText(text);
       const N = this.cfg.n_entries;
       const Dp = this.cfg.d_proj;
       const custom = Array.isArray(customEntries) ? customEntries : [];
+      const disabledSet = opts && opts.disabledBaseIds
+        ? (typeof opts.disabledBaseIds.has === "function"
+            ? opts.disabledBaseIds
+            : (Array.isArray(opts.disabledBaseIds) && opts.disabledBaseIds.length > 0 ? new Set(opts.disabledBaseIds) : null))
+        : null;
+      const overrides = opts && opts.baseOverrides && typeof opts.baseOverrides === "object" ? opts.baseOverrides : null;
 
       // Check user-taught & web-learned custom entries (trained neural prototypes + lexical & keyword recall)
       const qWords = custom.length > 0
@@ -430,10 +436,11 @@
           : Math.max(cos * 0.96, bestLex * 0.92, kwScore, 0.55 * cos + 0.50 * bestLex);
         candidates.push({
           isCustom: true,
+          isCloud: Boolean(ce.isCloud),
           learnedFromWeb: Boolean(ce.learnedFromWeb),
           id: ce.id,
-          topic: ce.learnedFromWeb ? "web" : "custom",
-          topicLabel: ce.learnedFromWeb ? "Из интернета" : "Ваши знания",
+          topic: ce.isCloud ? "cloud" : (ce.learnedFromWeb ? "web" : "custom"),
+          topicLabel: ce.topicLabel || (ce.isCloud ? "Общая база" : (ce.learnedFromWeb ? "Из интернета" : "Ваши знания")),
           title: ce.title || qs[0],
           answer: ce.answer,
           followup: ce.followup || "",
@@ -447,11 +454,15 @@
         });
       }
 
-      // Base trained neural prototypes
+      // Base trained neural prototypes (respecting optional cloud disabled_base_ids & overrides)
       let bestBaseCos = -1.0;
       let secondBaseCos = -1.0;
       const baseScores = new Float32Array(N);
       for (let r = 0; r < N; r++) {
+        if (disabledSet && disabledSet.has(this.kb[r].id)) {
+          baseScores[r] = -2.0;
+          continue;
+        }
         const c = enc.hasFeatures ? dotVec(enc.z, this.P_hat, r * Dp, Dp) : 0.0;
         baseScores[r] = c;
         if (c > bestBaseCos) {
@@ -466,7 +477,7 @@
       const topBaseIdx = [];
       for (let k = 0; k < Math.min(5, N); k++) {
         let bi = -1;
-        let bv = -Infinity;
+        let bv = -1.5;
         for (let r = 0; r < N; r++) {
           if (baseScores[r] > bv && !topBaseIdx.includes(r)) {
             bv = baseScores[r];
@@ -478,14 +489,16 @@
 
       for (const r of topBaseIdx) {
         const entry = this.kb[r];
+        const ov = overrides && overrides[entry.id] ? overrides[entry.id] : null;
         candidates.push({
           isCustom: false,
+          isOverridden: Boolean(ov),
           id: entry.id,
           topic: entry.topic,
-          topicLabel: this.topicLabels[entry.topic] || entry.topic,
-          title: entry.title,
-          answer: entry.answer,
-          followup: entry.followup || "",
+          topicLabel: ov ? (this.topicLabels[entry.topic] || entry.topic) + " · ред." : (this.topicLabels[entry.topic] || entry.topic),
+          title: (ov && ov.title) || entry.title,
+          answer: (ov && ov.answer) || entry.answer,
+          followup: ov && ov.followup !== undefined ? ov.followup : (entry.followup || ""),
           related: entry.related || [],
           cosine: baseScores[r],
           score: baseScores[r],
@@ -866,6 +879,21 @@
       logits[this.cfg.bos_id] = -1e9;
       logits[this.cfg.user_id] = -1e9;
       logits[this.cfg.bot_id] = -1e9;
+      if (opts.ignoreEos) {
+        logits[this.cfg.eos_id] = -1e9;
+      }
+
+      // Gentle repetition penalty on recent window when generating long sequences (> 28 tokens)
+      const repPenalty = opts.repPenalty || (seq.length >= this.cfg.max_seq - 4 ? 1.14 : 1.0);
+      if (repPenalty > 1.0 && seq.length > 8) {
+        const winStart = Math.max(0, seq.length - 36);
+        for (let wi = winStart; wi < seq.length; wi++) {
+          const tid = seq[wi];
+          if (tid <= 4) continue;
+          if (logits[tid] > 0) logits[tid] /= repPenalty;
+          else logits[tid] *= repPenalty;
+        }
+      }
 
       // Raw temperature-scaled softmax for inspection
       const effTemp = Math.max(0.05, temperature);
@@ -925,64 +953,119 @@
 
     async generateStream(question, opts, onToken, signal) {
       const options = opts || {};
-      const maxNew = Math.min(72, Math.max(8, options.maxTokens || 56));
+      const MAX_LIMIT = 10000;
+      const MAX_TRACE = 160;
+      const maxNew = Math.min(MAX_LIMIT, Math.max(8, Math.round(Number(options.maxTokens) || 60)));
       const seq = this.tokenizer.encodePrompt(question);
+      const promptLen = seq.length;
       const trace = [];
       const genIds = [];
+      let textSoFar = "";
       const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+      let lastPaint = 0;
+      let stoppedBy = "max_tokens";
 
       for (let step = 0; step < maxNew; step++) {
-        if (signal && signal.aborted) break;
-        // Hard stop if sequence hits max_seq window cleanly
-        if (seq.length >= this.cfg.max_seq) break;
+        if (signal && signal.aborted) {
+          stoppedBy = "aborted";
+          break;
+        }
 
+        // Uses sliding-window attention in forwardLastLogits when seq.length > max_seq (supports up to 10,000 tokens!)
         const res = this.sampleStep(seq, options);
-        if (res.isEos) break;
+        if (res.isEos && !options.ignoreEos) {
+          stoppedBy = "eos";
+          break;
+        }
 
         seq.push(res.tokenId);
+        // Keep backing seq array bounded to 2*max_seq so memory stays O(1) even at 10,000 tokens
+        if (seq.length > this.cfg.max_seq * 2) {
+          seq.splice(0, seq.length - this.cfg.max_seq);
+        }
         genIds.push(res.tokenId);
-        trace.push({
-          id: res.tokenId,
-          label: res.label,
-          piece: res.piece,
-          prob: res.prob,
-          top5: res.top5,
-        });
+        textSoFar += res.piece;
 
-        const textSoFar = this.tokenizer.decode(genIds);
-        if (onToken) onToken(textSoFar, res, step);
+        if (trace.length < MAX_TRACE) {
+          trace.push({
+            id: res.tokenId,
+            label: res.label,
+            piece: res.piece,
+            prob: res.prob,
+            top5: res.top5,
+          });
+        }
 
-        // Yield to event loop so Android WebView paints smoothly & allows Stop button tap
-        await new Promise((resolve) => setTimeout(resolve, 14));
+        const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+        // Smooth per-token stream on short outputs; throttled UI repaint on huge outputs (up to 10k tokens)
+        if (onToken && (step < 80 || now - lastPaint >= 85 || step === maxNew - 1)) {
+          lastPaint = now;
+          onToken(textSoFar.trim(), res, step + 1, maxNew);
+        }
+
+        // Yield to event loop so Android WebView repaints & Stop button reacts immediately
+        if (step < 120) {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        } else if (step % 2 === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
       }
 
       const elapsedMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
-      const finalText = this.tokenizer.decode(genIds);
+      const finalText = textSoFar.trim();
       return {
         text: finalText,
         tokens: genIds.length,
-        promptTokens: this.tokenizer.encodePrompt(question).length,
+        maxTokens: maxNew,
+        promptTokens: promptLen,
         elapsedMs,
         tokPerSec: elapsedMs > 0 ? (genIds.length / (elapsedMs / 1000)) : 0,
         trace,
+        traceTruncated: genIds.length > MAX_TRACE,
+        slidingWindowUsed: (promptLen + genIds.length) > this.cfg.max_seq,
+        stoppedBy,
       };
     }
 
     generateSync(question, opts) {
       const options = opts || {};
-      const maxNew = Math.min(72, Math.max(8, options.maxTokens || 56));
+      const MAX_LIMIT = 10000;
+      const MAX_TRACE = 160;
+      const maxNew = Math.min(MAX_LIMIT, Math.max(8, Math.round(Number(options.maxTokens) || 60)));
       const seq = this.tokenizer.encodePrompt(question);
+      const promptLen = seq.length;
       const genIds = [];
       const trace = [];
+      let textOut = "";
+      let stoppedBy = "max_tokens";
+      const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
       for (let step = 0; step < maxNew; step++) {
-        if (seq.length >= this.cfg.max_seq) break;
         const res = this.sampleStep(seq, options);
-        if (res.isEos) break;
+        if (res.isEos && !options.ignoreEos) {
+          stoppedBy = "eos";
+          break;
+        }
         seq.push(res.tokenId);
+        if (seq.length > this.cfg.max_seq * 2) {
+          seq.splice(0, seq.length - this.cfg.max_seq);
+        }
         genIds.push(res.tokenId);
-        trace.push({ id: res.tokenId, label: res.label, prob: res.prob });
+        textOut += res.piece;
+        if (trace.length < MAX_TRACE) {
+          trace.push({ id: res.tokenId, label: res.label, prob: res.prob });
+        }
       }
-      return { text: this.tokenizer.decode(genIds), tokens: genIds.length, trace };
+      const elapsedMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+      return {
+        text: textOut.trim(),
+        tokens: genIds.length,
+        elapsedMs,
+        tokPerSec: elapsedMs > 0 ? (genIds.length / (elapsedMs / 1000)) : 0,
+        trace,
+        traceTruncated: genIds.length > MAX_TRACE,
+        slidingWindowUsed: (promptLen + genIds.length) > this.cfg.max_seq,
+        stoppedBy,
+      };
     }
   }
 

@@ -1,4 +1,4 @@
-package com.iskra.localai;
+package com.illsuion.gpt;
 
 import android.app.Activity;
 import android.os.Bundle;
@@ -10,9 +10,9 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 /**
- * Android host Activity for Iskra Local AI.
+ * Android host Activity for illsuion gpt (User & Admin editions).
  * Loads the embedded local neural engine and Int8 trained weights from file:///android_asset/.
- * Supports optional HTTPS web reading & /Learn_how self-learning via INTERNET permission.
+ * Supports optional HTTPS web reading, GitHub cloud DB sync & /Learn_how self-learning.
  * Remote content is parsed strictly as escaped plain text / Markdown (never raw innerHTML).
  */
 public class MainActivity extends Activity {
@@ -40,7 +40,7 @@ public class MainActivity extends Activity {
         settings.setDatabaseEnabled(true);
         settings.setAllowFileAccess(true);
         settings.setAllowFileAccessFromFileURLs(true);
-        // Enables cross-origin HTTPS fetch() from bundled file:///android_asset/index.html for /Learn_how
+        // Enables cross-origin HTTPS fetch() from bundled file:///android_asset/index.html for GitHub DB sync & /Learn_how
         settings.setAllowUniversalAccessFromFileURLs(true);
         settings.setSupportZoom(false);
         settings.setBuiltInZoomControls(false);

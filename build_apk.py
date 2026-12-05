@@ -33,18 +33,45 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent
 ANDROID_RES = ROOT / "android" / "app" / "src" / "main" / "res"
+ANDROID_ADMIN_RES = ROOT / "android" / "app" / "src" / "admin" / "res"
 ANDROID_ASSETS = ROOT / "android" / "app" / "src" / "main" / "assets"
-OUT_APK = ROOT / "iskra-ai.apk"
+ANDROID_ADMIN_ASSETS = ROOT / "android" / "app" / "src" / "admin" / "assets"
 CACHE_DIR = ROOT / ".cache"
 
-PKG_NAME = "com.iskra.localai"
-APP_NAME = "Искра ИИ"
-VERSION_CODE = 2
-VERSION_NAME = "1.1.0"
+VERSION_CODE = 3
+VERSION_NAME = "2.0.0"
 MIN_SDK = 24       # Android 7.0+
 TARGET_SDK = 34    # Android 14 (avoids forced API 35 edge-to-edge overlap)
 COMPILE_SDK = 34
 COMPILE_SDK_CODENAME = "14"
+
+EDITIONS = [
+    {
+        "key": "user",
+        "out_apk": ROOT / "illsuion-gpt.apk",
+        "pkg_name": "com.illsuion.gpt",
+        "app_name": "illsuion gpt",
+        "version_name": VERSION_NAME,
+        "res_dir": ANDROID_RES,
+        "overlay_assets": None,
+        "is_admin": False,
+    },
+    {
+        "key": "admin",
+        "out_apk": ROOT / "illsuion-gpt-admin.apk",
+        "pkg_name": "com.illsuion.gpt.admin",
+        "app_name": "illsuion gpt Admin",
+        "version_name": f"{VERSION_NAME}-admin",
+        "res_dir": ANDROID_ADMIN_RES,
+        "overlay_assets": ANDROID_ADMIN_ASSETS,
+        "is_admin": True,
+    },
+]
+
+# Legacy defaults (used if helper functions are called without explicit args)
+PKG_NAME = "com.illsuion.gpt"
+APP_NAME = "illsuion gpt"
+OUT_APK = ROOT / "illsuion-gpt.apk"
 
 DENSITIES = [
     ("mdpi", 160, 48),
@@ -59,7 +86,7 @@ DENSITIES = [
 # 1. Multi-Density Anti-Aliased Launcher Icon Generator
 # ==============================================================================
 
-def render_launcher_icon(size: int) -> Image.Image:
+def render_launcher_icon(size: int, is_admin: bool = False) -> Image.Image:
     ss = 4
     S = size * ss
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
@@ -68,22 +95,37 @@ def render_launcher_icon(size: int) -> Image.Image:
     pad = int(round(S * 0.06))
     radius = int(round(S * 0.24))
 
-    # Warm ember base squircle (#D45526)
-    draw.rounded_rectangle([pad, pad, S - pad, S - pad], radius=radius, fill=(212, 85, 38, 255))
+    if is_admin:
+        # Distinct obsidian-charcoal squircle with copper-ember border for Admin APK
+        draw.rounded_rectangle([pad, pad, S - pad, S - pad], radius=radius, fill=(28, 25, 23, 255))
+        ring_w = max(2, int(round(S * 0.028)))
+        draw.rounded_rectangle(
+            [pad + ring_w, pad + ring_w, S - pad - ring_w, S - pad - ring_w],
+            radius=max(4, radius - ring_w),
+            outline=(226, 108, 56, 235),
+            width=ring_w,
+        )
+        glow_col = (226, 108, 56)
+        star_col = (244, 134, 82, 255)
+    else:
+        # Warm ember base squircle (#D45526) for regular User APK
+        draw.rounded_rectangle([pad, pad, S - pad, S - pad], radius=radius, fill=(212, 85, 38, 255))
+        glow_col = (255, 196, 150)
+        star_col = (255, 252, 247, 255)
 
     # Subtle inner top warm glow for tactile depth
     overlay = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
     cx, cy = S * 0.5, S * 0.34
-    for r_frac, alpha in [(0.52, 16), (0.38, 20), (0.24, 18)]:
+    for r_frac, alpha in [(0.52, 18), (0.38, 22), (0.24, 20)]:
         rr = S * r_frac
-        od.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], fill=(255, 196, 150, alpha))
+        od.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], fill=(glow_col[0], glow_col[1], glow_col[2], alpha))
 
     mask = Image.new("L", (S, S), 0)
     ImageDraw.Draw(mask).rounded_rectangle([pad, pad, S - pad, S - pad], radius=radius, fill=255)
     img = Image.composite(Image.alpha_composite(img, overlay), img, mask)
 
-    # Crisp 4-point Искра spark star (matches SVG mark in UI)
+    # Crisp 4-point spark star (matches SVG mark in UI)
     draw = ImageDraw.Draw(img)
     mid = S * 0.5
     outer = S * 0.30
@@ -98,18 +140,27 @@ def render_launcher_icon(size: int) -> Image.Image:
         (mid - outer, mid),
         (mid - inner, mid - inner),
     ]
-    draw.polygon(pts, fill=(255, 252, 247, 255))
+    draw.polygon(pts, fill=star_col)
+
+    if is_admin:
+        # Crisp bright bottom-right key/shield indicator dot so Admin stands out instantly
+        br_r = S * 0.115
+        bx = S - pad - S * 0.165
+        by = S - pad - S * 0.165
+        draw.ellipse([bx - br_r, by - br_r, bx + br_r, by + br_r], fill=(212, 85, 38, 255))
+        in_r = br_r * 0.44
+        draw.ellipse([bx - in_r, by - in_r, bx + in_r, by + in_r], fill=(255, 250, 245, 255))
 
     return img.resize((size, size), Image.Resampling.LANCZOS)
 
 
-def generate_icons() -> dict[str, bytes]:
+def generate_icons(res_dir: Path = ANDROID_RES, is_admin: bool = False) -> dict[str, bytes]:
     icon_files = {}
     for bucket, _dpi, px in DENSITIES:
-        folder = ANDROID_RES / f"mipmap-{bucket}"
+        folder = res_dir / f"mipmap-{bucket}"
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / "ic_launcher.png"
-        im = render_launcher_icon(px)
+        im = render_launcher_icon(px, is_admin=is_admin)
         im.save(path, format="PNG", optimize=True)
         icon_files[f"res/mipmap-{bucket}/ic_launcher.png"] = path.read_bytes()
     return icon_files
@@ -202,7 +253,7 @@ NO_STR = 0xFFFFFFFF
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 
 
-def build_android_manifest_axml() -> bytes:
+def build_android_manifest_axml(pkg_name: str = PKG_NAME, version_name: str = VERSION_NAME) -> bytes:
     strings: list[str] = []
     str_idx: dict[str, int] = {}
 
@@ -299,10 +350,10 @@ def build_android_manifest_axml() -> bytes:
     emit_start_ns()
     emit_start_elem("manifest", [
         (True, "versionCode", TYPE_INT_DEC, VERSION_CODE),
-        (True, "versionName", TYPE_STRING, VERSION_NAME),
+        (True, "versionName", TYPE_STRING, version_name),
         (True, "compileSdkVersion", TYPE_INT_DEC, COMPILE_SDK),
         (True, "compileSdkVersionCodename", TYPE_STRING, COMPILE_SDK_CODENAME),
-        (False, "package", TYPE_STRING, PKG_NAME),
+        (False, "package", TYPE_STRING, pkg_name),
         (False, "platformBuildVersionCode", TYPE_INT_DEC, COMPILE_SDK),
         (False, "platformBuildVersionName", TYPE_STRING, COMPILE_SDK_CODENAME),
     ])
@@ -336,7 +387,7 @@ def build_android_manifest_axml() -> bytes:
     # configChanges: keyboardHidden(0x20)|orientation(0x80)|screenLayout(0x100)|screenSize(0x400)|smallestScreenSize(0x800) = 0x0DA0
     emit_start_elem("activity", [
         (True, "label", TYPE_REFERENCE, RES_ID_STRING_APP_NAME),
-        (True, "name", TYPE_STRING, f"{PKG_NAME}.MainActivity"),
+        (True, "name", TYPE_STRING, f"{pkg_name}.MainActivity"),
         (True, "exported", TYPE_INT_BOOLEAN, True),
         (True, "configChanges", TYPE_INT_HEX, 0x0DA0),
         (True, "windowSoftInputMode", TYPE_INT_HEX, 0x0010),  # adjustResize
@@ -414,11 +465,11 @@ def _make_type_chunk(type_id: int, density: int, entries: list[tuple[int, int, i
     return hdr + cfg + off_blob + bytes(entry_blob)
 
 
-def build_resources_arsc() -> bytes:
+def build_resources_arsc(pkg_name: str = PKG_NAME, app_name: str = APP_NAME) -> bytes:
     # Global value string pool: 5 icon paths + app_name
     global_strings = [f"res/mipmap-{bucket}/ic_launcher.png" for bucket, _, _ in DENSITIES]
     app_name_str_idx = len(global_strings)
-    global_strings.append(APP_NAME)
+    global_strings.append(app_name)
     global_pool = build_string_pool_utf16(global_strings)
 
     # Package typeStrings ("mipmap" -> type 1, "string" -> type 2)
@@ -444,7 +495,7 @@ def build_resources_arsc() -> bytes:
     pkg_body = type_pool + key_pool + b"".join(t_mipmap) + b"".join(t_string)
     pkg_total_size = pkg_header_size + len(pkg_body)
 
-    pkg_name_u16 = PKG_NAME.encode("utf-16-le")
+    pkg_name_u16 = pkg_name.encode("utf-16-le")
     pkg_name_padded = pkg_name_u16 + b"\x00" * (256 - len(pkg_name_u16))
     assert len(pkg_name_padded) == 256
 
@@ -541,8 +592,8 @@ class DexAssembler:
         self.add_proto(ret, params)
         self.methods.add((cls, name, ret, params))
 
-    def build_main_activity_dex(self) -> bytes:
-        CLS = f"L{PKG_NAME.replace('.', '/')}/MainActivity;"
+    def build_main_activity_dex(self, pkg_name: str = PKG_NAME) -> bytes:
+        CLS = f"L{pkg_name.replace('.', '/')}/MainActivity;"
         ACT = "Landroid/app/Activity;"
         BND = "Landroid/os/Bundle;"
         CTX = "Landroid/content/Context;"
@@ -1307,33 +1358,55 @@ def attach_apk_v2_signature(sec1: bytes, sec3: bytes, sec4_orig: bytes, key, cer
 # Main Build Entrypoint
 # ==============================================================================
 
-def main():
-    print("=== Building Iskra Local AI Android APK ===")
-    if not (ANDROID_ASSETS / "model" / "model_bundle.js").exists():
-        raise FileNotFoundError("Missing model_bundle.js in Android assets. Run train.py first.")
+def build_edition(ed: dict, key, cert) -> Path:
+    out_apk: Path = ed["out_apk"]
+    pkg_name: str = ed["pkg_name"]
+    app_name: str = ed["app_name"]
+    ver_name: str = ed["version_name"]
+    is_admin: bool = ed["is_admin"]
+    res_dir: Path = ed["res_dir"]
+    overlay_dir: Path | None = ed["overlay_assets"]
+
+    print(f"\n--- Building [{ed['key'].upper()}] {app_name} ({pkg_name}) ---")
 
     # 1. Launcher icons
-    icon_files = generate_icons()
-    print(f"  Generated {len(icon_files)} launcher icons (mdpi..xxxhdpi)")
+    icon_files = generate_icons(res_dir=res_dir, is_admin=is_admin)
+    print(f"  Generated {len(icon_files)} launcher icons into {res_dir.relative_to(ROOT)}")
 
     # 2. Binary AndroidManifest.xml (AXML)
-    manifest_axml = build_android_manifest_axml()
+    manifest_axml = build_android_manifest_axml(pkg_name=pkg_name, version_name=ver_name)
     print(f"  Compiled AndroidManifest.xml (AXML): {len(manifest_axml):,} bytes")
 
     # 3. Compiled resources.arsc
-    arsc_bytes = build_resources_arsc()
+    arsc_bytes = build_resources_arsc(pkg_name=pkg_name, app_name=app_name)
     print(f"  Compiled resources.arsc:             {len(arsc_bytes):,} bytes")
 
     # 4. Compiled classes.dex (DEX 035)
-    dex_bytes = DexAssembler().build_main_activity_dex()
+    dex_bytes = DexAssembler().build_main_activity_dex(pkg_name=pkg_name)
     print(f"  Compiled classes.dex (DEX 035):      {len(dex_bytes):,} bytes")
 
-    # 5. Collect assets
-    asset_entries = []
+    # 5. Collect assets (main + optional admin overlay; strictly exclude js/admin.js from User APK)
+    asset_map: dict[str, bytes] = {}
     for p in sorted(ANDROID_ASSETS.rglob("*")):
         if p.is_file():
             rel = p.relative_to(ANDROID_ASSETS).as_posix()
-            asset_entries.append((f"assets/{rel}", p.read_bytes(), True))
+            if not is_admin and rel == "js/admin.js":
+                continue
+            asset_map[rel] = p.read_bytes()
+    if overlay_dir and overlay_dir.exists():
+        for p in sorted(overlay_dir.rglob("*")):
+            if p.is_file():
+                rel = p.relative_to(overlay_dir).as_posix()
+                asset_map[rel] = p.read_bytes()
+
+    if not is_admin:
+        assert "js/admin.js" not in asset_map, "SECURITY: js/admin.js must never enter User APK!"
+        assert b"adminPassHash" not in asset_map.get("js/app_config.js", b""), "SECURITY: adminPassHash leaked into User APK!"
+    else:
+        assert "js/admin.js" in asset_map, "Admin APK must include js/admin.js!"
+        assert b"isAdmin: true" in asset_map.get("js/app_config.js", b""), "Admin APK must set isAdmin: true!"
+
+    asset_entries = [(f"assets/{rel}", asset_map[rel], True) for rel in sorted(asset_map)]
     print(f"  Collected {len(asset_entries)} asset files:")
     for name, raw, _ in asset_entries:
         print(f"    - {name} ({len(raw) / 1024:.1f} KB)")
@@ -1348,23 +1421,33 @@ def main():
         content_entries.append((iname, icon_files[iname], False))
     content_entries.extend(asset_entries)
 
-    # 6. Load/generate RSA-2048 signing key & self-signed X.509 cert
-    key, cert = load_or_create_signing_key()
-    fp = cert.fingerprint(hashes.SHA256()).hex()
-    print(f"  Signing cert SHA-256: {fp[:32]}...")
-
-    # 7. Add v1 JAR signature entries
+    # 6. Add v1 JAR signature entries
     v1_entries = build_v1_signature_files(content_entries, key, cert)
     all_entries = content_entries + v1_entries
 
-    # 8. Build 4-byte aligned ZIP & attach APK Signature Scheme v2 Signing Block
+    # 7. Build 4-byte aligned ZIP & attach APK Signature Scheme v2 Signing Block
     sec1, sec3, sec4_orig = build_aligned_zip(all_entries)
     apk_bytes = attach_apk_v2_signature(sec1, sec3, sec4_orig, key, cert)
 
-    OUT_APK.write_bytes(apk_bytes)
-    print(f"\nBuilt signed APK: {OUT_APK} ({len(apk_bytes) / (1024 * 1024):.2f} MB / {len(apk_bytes):,} bytes)")
-    print("  Signatures: JAR v1 (SHA-256 + RSA) + APK Signature Scheme v2 (0x7109871a)")
-    print(f"  Package:    {PKG_NAME} v{VERSION_NAME} ({VERSION_CODE}) | minSdk={MIN_SDK} | targetSdk={TARGET_SDK} | permissions=INTERNET, ACCESS_NETWORK_STATE")
+    out_apk.write_bytes(apk_bytes)
+    print(f"  Built: {out_apk.name} ({len(apk_bytes) / (1024 * 1024):.2f} MB / {len(apk_bytes):,} bytes)")
+    print(f"  Package: {pkg_name} v{ver_name} ({VERSION_CODE}) | minSdk={MIN_SDK} | targetSdk={TARGET_SDK}")
+    return out_apk
+
+
+def main():
+    print("=== Building illsuion gpt v2.0.0 Android APKs (User + Admin) ===")
+    if not (ANDROID_ASSETS / "model" / "model_bundle.js").exists():
+        raise FileNotFoundError("Missing model_bundle.js in Android assets. Run train.py first.")
+
+    key, cert = load_or_create_signing_key()
+    fp = cert.fingerprint(hashes.SHA256()).hex()
+    print(f"Signing cert SHA-256: {fp[:32]}...")
+
+    for ed in EDITIONS:
+        build_edition(ed, key, cert)
+
+    print("\nAll APKs signed with JAR v1 (SHA-256 + RSA) + APK Signature Scheme v2 (0x7109871a).")
 
 
 if __name__ == "__main__":

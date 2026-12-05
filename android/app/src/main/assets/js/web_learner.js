@@ -1,5 +1,5 @@
 /**
- * Iskra Local AI — Web Search, Downloader, Reader & /Learn_how Self-Learning Engine
+ * illsuion gpt — Web Search, Downloader, Reader & /Learn_how Self-Learning Engine
  * ---------------------------------------------------------------------------------
  * Zero dependencies, zero API keys, works in:
  *   1) Android APK WebView (file:///android_asset/index.html with INTERNET + universal file access)

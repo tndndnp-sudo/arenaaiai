@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-Lightweight local HTTP preview server for Iskra Local AI.
+Lightweight local HTTP preview server for illsuion gpt v2.0.0.
 - Serves android/app/src/main/assets/ on 0.0.0.0:8000
-- Injects a preview-only "Скачать APK" button into index.html (leaving the APK assets untouched)
-- Exposes /iskra-ai.apk for direct download
-- Exposes SSRF-safe HTTPS-only /api/fetch?url=... so desktop browser previews can read non-CORS sites
-  (inside the Android APK, WebView fetches HTTPS directly without any proxy).
+- Supports ?admin=1 preview mode overlaying android/app/src/admin/assets/ (lock screen + DB editor)
+- Injects preview-only download buttons for illsuion-gpt.apk (User) & illsuion-gpt-admin.apk (Admin)
+- Serves /db/knowledge_base.json as a same-origin fallback during local preview
+- Exposes SSRF-safe HTTPS-only /api/fetch?url=... for desktop browser previews
+  (inside the Android APKs, WebView fetches HTTPS directly without any proxy).
 """
 
 import http.server
@@ -21,17 +22,25 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 ASSETS_DIR = ROOT / "android" / "app" / "src" / "main" / "assets"
-APK_PATH = ROOT / "iskra-ai.apk"
+ADMIN_ASSETS_DIR = ROOT / "android" / "app" / "src" / "admin" / "assets"
+USER_APK_PATH = ROOT / "illsuion-gpt.apk"
+ADMIN_APK_PATH = ROOT / "illsuion-gpt-admin.apk"
+CLOUD_DB_PATH = ROOT / "db" / "knowledge_base.json"
+
 PORT = int(os.environ.get("PORT", sys.argv[1] if len(sys.argv) > 1 else "8000"))
 MAX_PROXY_BYTES = 1200 * 1024
 PROXY_TIMEOUT = 11
 
 PREVIEW_CSS = """<style>
-.apk-dl-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:#d45526;color:#fff;font-size:12.5px;font-weight:600;text-decoration:none;white-space:nowrap;box-shadow:0 1px 3px rgba(212,85,38,.28);transition:background .15s,transform .1s}
+.apk-dl-wrap{display:inline-flex;align-items:center;gap:5px}
+.apk-dl-btn{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;background:#d45526;color:#fff;font-size:12px;font-weight:600;text-decoration:none;white-space:nowrap;box-shadow:0 1px 3px rgba(212,85,38,.28);transition:background .15s,transform .1s}
 .apk-dl-btn:hover{background:#be471c}
 .apk-dl-btn:active{transform:scale(.97)}
+.apk-dl-btn-adm{background:#24201d;box-shadow:0 1px 3px rgba(0,0,0,.28)}
+.apk-dl-btn-adm:hover{background:#3a332e}
 .apk-dl-btn svg{flex-shrink:0}
-@media (max-width:560px){.apk-dl-size{display:none}}
+@media (max-width:680px){.apk-dl-size{display:none}}
+@media (max-width:460px){.apk-dl-btn{padding:5px 8px;font-size:11px}}
 </style>
 """
 
@@ -90,7 +99,7 @@ def _safe_fetch_https(start_url: str) -> tuple[int, str, bytes]:
             info,
             method="GET",
             headers={
-                "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 IskraLocalAI/1.1",
+                "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 IllsuionGPT/2.0",
                 "Accept": "text/html,application/json,text/markdown,text/plain;q=0.9,*/*;q=0.5",
                 "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.7,en;q=0.6",
             },
@@ -111,46 +120,68 @@ def _safe_fetch_https(start_url: str) -> tuple[int, str, bytes]:
     raise ValueError("too many redirects")
 
 
-def _build_preview_html() -> bytes:
+def _build_preview_html(is_admin: bool = False) -> bytes:
     html = (ASSETS_DIR / "index.html").read_text(encoding="utf-8")
-    if APK_PATH.exists():
-        mb = APK_PATH.stat().st_size / (1024 * 1024)
-        btn = (
-            '<a class="apk-dl-btn" href="iskra-ai.apk" download="iskra-ai.apk" '
-            'title="Скачать подписанный Android APK v1.1 (с доступом в интернет и /Learn_how)">'
-            '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-            'stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">'
-            '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>'
-            '<polyline points="7 10 12 15 17 10"/>'
-            '<line x1="12" y1="15" x2="12" y2="3"/></svg>'
-            f'<span>Скачать APK</span><span class="apk-dl-size">· {mb:.2f} МБ</span></a>\n          '
+    if is_admin:
+        html = html.replace(
+            '<script src="js/app_config.js"></script>',
+            '<script src="js/app_config.js?admin=1"></script>',
+            1,
         )
+
+    dl_icon = (
+        '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">'
+        '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>'
+        '<polyline points="7 10 12 15 17 10"/>'
+        '<line x1="12" y1="15" x2="12" y2="3"/></svg>'
+    )
+    buttons = []
+    if USER_APK_PATH.exists():
+        mb = USER_APK_PATH.stat().st_size / (1024 * 1024)
+        buttons.append(
+            f'<a class="apk-dl-btn" href="illsuion-gpt.apk" download="illsuion-gpt.apk" '
+            f'title="Скачать illsuion gpt APK для пользователей (v2.0.0)">'
+            f'{dl_icon}<span>APK</span><span class="apk-dl-size">· {mb:.2f} МБ</span></a>'
+        )
+    if ADMIN_APK_PATH.exists():
+        mb_a = ADMIN_APK_PATH.stat().st_size / (1024 * 1024)
+        buttons.append(
+            f'<a class="apk-dl-btn apk-dl-btn-adm" href="illsuion-gpt-admin.apk" download="illsuion-gpt-admin.apk" '
+            f'title="Скачать illsuion gpt Admin APK (с паролем и редактором базы GitHub)">'
+            f'{dl_icon}<span>Admin APK</span><span class="apk-dl-size">· {mb_a:.2f} МБ</span></a>'
+        )
+    if buttons:
+        wrap = '<div class="apk-dl-wrap">' + "".join(buttons) + "</div>\n          "
         html = html.replace("</head>", PREVIEW_CSS + "</head>", 1)
-        html = html.replace('<button id="btnNetToggle"', btn + '<button id="btnNetToggle"', 1)
+        html = html.replace('<button id="btnNetToggle"', wrap + '<button id="btnNetToggle"', 1)
     return html.encode("utf-8")
 
 
-class IskraHandler(http.server.SimpleHTTPRequestHandler):
+class IllsuionHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ASSETS_DIR), **kwargs)
 
-    def _serve_apk(self, head_only: bool = False):
-        if not APK_PATH.exists():
-            self.send_error(404, "iskra-ai.apk not found")
+    def _serve_file(self, path: Path, content_type: str, download_name: str | None = None, head_only: bool = False):
+        if not path.exists():
+            self.send_error(404, f"{path.name} not found")
             return
-        size = APK_PATH.stat().st_size
+        size = path.stat().st_size
         self.send_response(200)
-        self.send_header("Content-Type", "application/vnd.android.package-archive")
-        self.send_header("Content-Disposition", 'attachment; filename="iskra-ai.apk"')
+        self.send_header("Content-Type", content_type)
+        if download_name:
+            self.send_header("Content-Disposition", f'attachment; filename="{download_name}"')
         self.send_header("Content-Length", str(size))
         self.end_headers()
         if not head_only:
-            with APK_PATH.open("rb") as f:
+            with path.open("rb") as f:
                 while chunk := f.read(65536):
                     self.wfile.write(chunk)
 
-    def _serve_index(self, head_only: bool = False):
-        body = _build_preview_html()
+    def _serve_index(self, query_str: str, head_only: bool = False):
+        params = parse_qs(query_str)
+        is_admin = (params.get("admin") or ["0"])[0] in ("1", "true", "yes")
+        body = _build_preview_html(is_admin=is_admin)
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -183,7 +214,6 @@ class IskraHandler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(msg)
             return
 
-        # Never execute proxied HTML directly if someone visits /api/fetch in a browser tab
         self.send_response(code)
         safe_ct = "application/json; charset=utf-8" if "json" in ctype.lower() else "text/plain; charset=utf-8"
         self.send_header("Content-Type", safe_ct)
@@ -192,28 +222,41 @@ class IskraHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def do_HEAD(self):
+    def _route(self, head_only: bool) -> bool:
         parts = urlsplit(self.path)
-        if parts.path in ("/iskra-ai.apk", "/download/iskra-ai.apk"):
-            self._serve_apk(head_only=True)
-            return
-        if parts.path in ("/", "/index.html"):
-            self._serve_index(head_only=True)
-            return
-        super().do_HEAD()
+        p = parts.path
+        if p in ("/illsuion-gpt.apk", "/download/illsuion-gpt.apk"):
+            self._serve_file(USER_APK_PATH, "application/vnd.android.package-archive", "illsuion-gpt.apk", head_only)
+            return True
+        if p in ("/illsuion-gpt-admin.apk", "/download/illsuion-gpt-admin.apk"):
+            self._serve_file(ADMIN_APK_PATH, "application/vnd.android.package-archive", "illsuion-gpt-admin.apk", head_only)
+            return True
+        if p == "/db/knowledge_base.json":
+            self._serve_file(CLOUD_DB_PATH, "application/json; charset=utf-8", None, head_only)
+            return True
+        if p == "/js/app_config.js":
+            params = parse_qs(parts.query)
+            if (params.get("admin") or ["0"])[0] in ("1", "true", "yes"):
+                self._serve_file(ADMIN_ASSETS_DIR / "js" / "app_config.js", "application/javascript; charset=utf-8", None, head_only)
+                return True
+        if p == "/js/admin.js":
+            self._serve_file(ADMIN_ASSETS_DIR / "js" / "admin.js", "application/javascript; charset=utf-8", None, head_only)
+            return True
+        if p == "/api/fetch" and not head_only:
+            self._serve_proxy(parts.query)
+            return True
+        if p in ("/", "/index.html"):
+            self._serve_index(parts.query, head_only=head_only)
+            return True
+        return False
+
+    def do_HEAD(self):
+        if not self._route(head_only=True):
+            super().do_HEAD()
 
     def do_GET(self):
-        parts = urlsplit(self.path)
-        if parts.path in ("/iskra-ai.apk", "/download/iskra-ai.apk"):
-            self._serve_apk(head_only=False)
-            return
-        if parts.path == "/api/fetch":
-            self._serve_proxy(parts.query)
-            return
-        if parts.path in ("/", "/index.html"):
-            self._serve_index(head_only=False)
-            return
-        super().do_GET()
+        if not self._route(head_only=False):
+            super().do_GET()
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-cache")
@@ -226,8 +269,8 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
 
 def main():
-    with ThreadingHTTPServer(("0.0.0.0", PORT), IskraHandler) as httpd:
-        print(f"Iskra Local AI preview serving {ASSETS_DIR} on http://0.0.0.0:{PORT}", flush=True)
+    with ThreadingHTTPServer(("0.0.0.0", PORT), IllsuionHandler) as httpd:
+        print(f"illsuion gpt v2.0.0 preview serving {ASSETS_DIR} on http://0.0.0.0:{PORT}", flush=True)
         httpd.serve_forever()
 
 

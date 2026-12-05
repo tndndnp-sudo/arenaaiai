@@ -1,4 +1,4 @@
-name: Build Android APK (Official SDK)
+name: Build Android APKs (Official SDK)
 
 on:
   push:
@@ -23,24 +23,41 @@ jobs:
           echo "ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           ls -la "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools"
 
-      - name: Verify locally built iskra-ai.apk with official zipalign, apksigner & aapt2
-        if: hashFiles('iskra-ai.apk') != ''
+      - name: Verify illsuion-gpt.apk & illsuion-gpt-admin.apk with official zipalign, apksigner & aapt2
         run: |
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           BUILD_TOOLS=$(ls -d "$SDK"/build-tools/* | sort -V | tail -n 1)
           fail=0
-          for tool in zipalign apksigner aapt2; do
-            out=""
-            if [ "$tool" = "zipalign" ]; then
-              out=$("$BUILD_TOOLS/zipalign" -c 4 iskra-ai.apk 2>&1) || { echo "::error title=zipalign::${out//$'\n'/ | }"; fail=1; }
-            elif [ "$tool" = "apksigner" ]; then
-              out=$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs iskra-ai.apk 2>&1) || { echo "::error title=apksigner::${out//$'\n'/ | }"; fail=1; }
-            else
-              out=$("$BUILD_TOOLS/aapt2" dump badging iskra-ai.apk 2>&1) || { echo "::error title=aapt2::${out//$'\n'/ | }"; fail=1; }
+          for apk in illsuion-gpt.apk illsuion-gpt-admin.apk; do
+            if [ ! -f "$apk" ]; then
+              echo "::error title=missing::$apk not found"
+              fail=1
+              continue
             fi
-            echo "=== $tool ==="
-            echo "$out"
+            echo "================ $apk ================"
+            for tool in zipalign apksigner aapt2; do
+              out=""
+              if [ "$tool" = "zipalign" ]; then
+                out=$("$BUILD_TOOLS/zipalign" -c 4 "$apk" 2>&1) || { echo "::error title=$apk/$tool::${out//$'\n'/ | }"; fail=1; }
+              elif [ "$tool" = "apksigner" ]; then
+                out=$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$apk" 2>&1) || { echo "::error title=$apk/$tool::${out//$'\n'/ | }"; fail=1; }
+              else
+                out=$("$BUILD_TOOLS/aapt2" dump badging "$apk" 2>&1) || { echo "::error title=$apk/$tool::${out//$'\n'/ | }"; fail=1; }
+              fi
+              echo "=== $apk :: $tool ==="
+              echo "$out"
+            done
           done
+
+          # Edition isolation check
+          if unzip -l illsuion-gpt.apk | grep -q "assets/js/admin.js"; then
+            echo "::error title=security::admin.js leaked into illsuion-gpt.apk!"
+            fail=1
+          fi
+          if ! unzip -l illsuion-gpt-admin.apk | grep -q "assets/js/admin.js"; then
+            echo "::error title=admin::admin.js missing from illsuion-gpt-admin.apk!"
+            fail=1
+          fi
           exit $fail
 
       - name: Set up Gradle
@@ -49,23 +66,35 @@ jobs:
         with:
           gradle-version: 8.7
 
-      - name: Build & verify APK with Gradle
+      - name: Build & verify User and Admin flavors with Gradle
         if: always()
         working-directory: android
         run: |
-          gradle assembleDebug
-          APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
-          echo "Built: $APK"
-          ls -lh "$APK"
+          gradle assembleUserDebug assembleAdminDebug
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           BUILD_TOOLS=$(ls -d "$SDK"/build-tools/* | sort -V | tail -n 1)
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
-          cp "$APK" ../iskra-ai-gradle.apk
+          USER_APK=$(find app/build/outputs/apk/user/debug -name "*.apk" | head -n 1)
+          ADMIN_APK=$(find app/build/outputs/apk/admin/debug -name "*.apk" | head -n 1)
+          ls -lh "$USER_APK" "$ADMIN_APK"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$USER_APK"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$ADMIN_APK"
+          if unzip -l "$USER_APK" | grep -q "assets/js/admin.js"; then
+            echo "::error title=gradle-security::admin.js leaked into Gradle user APK!"
+            exit 1
+          fi
+          if ! unzip -l "$ADMIN_APK" | grep -q "assets/js/admin.js"; then
+            echo "::error title=gradle-admin::admin.js missing from Gradle admin APK!"
+            exit 1
+          fi
+          cp "$USER_APK" ../illsuion-gpt-gradle.apk
+          cp "$ADMIN_APK" ../illsuion-gpt-admin-gradle.apk
 
-      - name: Upload APK artifact
-        if: always() && hashFiles('iskra-ai-gradle.apk') != ''
+      - name: Upload Gradle APK artifacts
+        if: always() && hashFiles('illsuion-gpt-gradle.apk') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: iskra-ai-apk
-          path: iskra-ai-gradle.apk
+          name: illsuion-gpt-apks
+          path: |
+            illsuion-gpt-gradle.apk
+            illsuion-gpt-admin-gradle.apk
           retention-days: 30

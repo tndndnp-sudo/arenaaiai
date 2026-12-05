@@ -24,11 +24,26 @@ from PIL import Image
 
 set_log("WARNING")
 
-APK_PATH = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("iskra-ai.apk")
+EXPECTED_EDITIONS = {
+    "illsuion-gpt.apk": {
+        "pkg": "com.illsuion.gpt",
+        "app_name": "illsuion gpt",
+        "ver_code": "3",
+        "ver_name": "2.0.0",
+        "is_admin": False,
+    },
+    "illsuion-gpt-admin.apk": {
+        "pkg": "com.illsuion.gpt.admin",
+        "app_name": "illsuion gpt Admin",
+        "ver_code": "3",
+        "ver_name": "2.0.0-admin",
+        "is_admin": True,
+    },
+}
 
 
-def check_zip_and_alignment(raw: bytes):
-    print("[1/5] Checking ZIP structure & 4-byte alignment...")
+def check_zip_and_alignment(raw: bytes, is_admin: bool):
+    print("[1/5] Checking ZIP structure, 4-byte alignment & edition isolation...")
     with zipfile.ZipFile(io.BytesIO(raw), "r") as zf:
         bad = zf.testzip()
         assert bad is None, f"Corrupt ZIP entry: {bad}"
@@ -51,6 +66,8 @@ def check_zip_and_alignment(raw: bytes):
             "classes.dex",
             "assets/index.html",
             "assets/styles.css",
+            "assets/js/app_config.js",
+            "assets/js/cloud_sync.js",
             "assets/js/neural_engine.js",
             "assets/js/tools.js",
             "assets/js/web_learner.js",
@@ -61,21 +78,38 @@ def check_zip_and_alignment(raw: bytes):
             "META-INF/CERT.RSA",
         ]:
             assert req in names, f"Missing required entry: {req}"
-    print(f"  OK — {len(infos)} entries valid, CRC32 passed, resources.arsc & classes.dex STORED & 4-byte aligned.")
+
+        cfg_raw = zf.read("assets/js/app_config.js")
+        if is_admin:
+            assert "assets/js/admin.js" in names, "Admin APK missing assets/js/admin.js!"
+            assert b"isAdmin: true" in cfg_raw, "Admin app_config.js missing isAdmin: true!"
+            assert b"de30077945ffe4adf4e309791ed245317b6e979d573cd08d2e1c8aac45d13201" in cfg_raw
+            # Verify hash-only auth storage and no hardcoded GitHub PAT in any asset
+            for n in names:
+                if n.startswith("assets/"):
+                    data = zf.read(n)
+                    assert b"adminPassword" not in data, f"Plaintext password key found in {n}!"
+                    assert b"github_pat_" not in data or b"placeholder=" in data
+        else:
+            assert "assets/js/admin.js" not in names, "SECURITY: User APK must NOT contain assets/js/admin.js!"
+            assert b"isAdmin: false" in cfg_raw, "User app_config.js must have isAdmin: false!"
+            assert b"adminPassHash" not in cfg_raw, "SECURITY: User APK must NOT contain adminPassHash!"
+    print(f"  OK — {len(infos)} entries valid, CRC32 passed, alignment & {'ADMIN' if is_admin else 'USER'} isolation verified.")
 
 
-def check_manifest_and_resources(apk: APK):
+def check_manifest_and_resources(apk: APK, exp: dict):
     print("[2/5] Checking AndroidManifest.xml (AXML) & resources.arsc...")
-    assert apk.get_package() == "com.iskra.localai", f"Unexpected package: {apk.get_package()}"
-    assert apk.get_androidversion_code() == "2"
-    assert apk.get_androidversion_name() == "1.1.0"
+    assert apk.get_package() == exp["pkg"], f"Unexpected package: {apk.get_package()}"
+    assert apk.get_androidversion_code() == exp["ver_code"], f"Bad versionCode: {apk.get_androidversion_code()}"
+    assert apk.get_androidversion_name() == exp["ver_name"], f"Bad versionName: {apk.get_androidversion_name()}"
     assert apk.get_min_sdk_version() == "24"
     assert apk.get_target_sdk_version() == "34"
-    assert apk.get_main_activity() == "com.iskra.localai.MainActivity", f"Bad main activity: {apk.get_main_activity()}"
+    expected_main = f"{exp['pkg']}.MainActivity"
+    assert apk.get_main_activity() == expected_main, f"Bad main activity: {apk.get_main_activity()}"
     perms = set(apk.get_permissions())
     expected_perms = {"android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE"}
     assert perms == expected_perms, f"Unexpected permissions: {perms}"
-    assert apk.get_app_name() == "Искра ИИ", f"Bad app_name: {apk.get_app_name()!r}"
+    assert apk.get_app_name() == exp["app_name"], f"Bad app_name: {apk.get_app_name()!r}"
 
     # Verify exported="true" on Android 12+
     xml_raw = apk.get_android_manifest_axml().get_xml()
@@ -103,7 +137,7 @@ def check_manifest_and_resources(apk: APK):
         print("   ", line)
 
 
-def check_dex(raw_dex: bytes):
+def check_dex(raw_dex: bytes, expected_pkg: str):
     print("[3/5] Checking classes.dex (DEX 035 header, hashes, ID sorting, disassembly)...")
     assert raw_dex[:8] == b"dex\n035\x00"
     adler_stored = struct.unpack_from("<I", raw_dex, 8)[0]
@@ -124,20 +158,16 @@ def check_dex(raw_dex: bytes):
     classes = list(d.get_classes())
     assert len(classes) == 1
     c = classes[0]
-    assert c.get_name() == "Lcom/iskra/localai/MainActivity;"
+    expected_cls = f"L{expected_pkg.replace('.', '/')}/MainActivity;"
+    assert c.get_name() == expected_cls, f"Expected {expected_cls}, got {c.get_name()}"
     assert c.get_superclassname() == "Landroid/app/Activity;"
 
     methods = list(c.get_methods())
     assert len(methods) == 6
-    print(f"  OK — DEX 035 valid ({len(raw_dex)} bytes), Adler32 & SHA-1 exact, {len(strs)} sorted strings, 6 methods:")
+    print(f"  OK — DEX 035 valid ({len(raw_dex)} bytes), Adler32 & SHA-1 exact, {len(strs)} sorted strings, 6 methods ({expected_cls}).")
     for m in methods:
-        code = m.get_code()
-        print(f"    • {m.get_name()}{m.get_descriptor()} (acc={m.get_access_flags():#x}, regs={code.get_registers_size()}, ins={code.get_ins_size()}, outs={code.get_outs_size()}, units={code.get_length()})")
         for ins in m.get_instructions():
-            # Verify every single instruction decodes cleanly (no unknown/invalid opcodes!)
-            txt = f"{ins.get_name()} {ins.get_output()}".strip()
-            assert "unknown" not in ins.get_name().lower(), f"Bad opcode: {txt}"
-            print(f"        {txt}")
+            assert "unknown" not in ins.get_name().lower(), f"Bad opcode: {ins.get_name()}"
 
 
 def check_v1_signature(apk: APK, raw: bytes):
@@ -258,17 +288,31 @@ def check_v2_signature(apk: APK, raw: bytes):
     print(f"  OK — Signing block 4096-byte aligned (cd_off={cd_off}), v2 digest={calc_digest.hex()[:24]}...")
 
 
-def main():
-    assert APK_PATH.exists(), f"APK not found: {APK_PATH}"
-    raw = APK_PATH.read_bytes()
-    print(f"Verifying {APK_PATH} ({len(raw):,} bytes / {len(raw)/1048576:.2f} MB)\n")
-    check_zip_and_alignment(raw)
-    apk = APK(str(APK_PATH))
-    check_manifest_and_resources(apk)
-    check_dex(apk.get_dex())
+def verify_one(apk_path: Path):
+    assert apk_path.exists(), f"APK not found: {apk_path}"
+    exp = EXPECTED_EDITIONS.get(apk_path.name)
+    if exp is None:
+        is_adm = "admin" in apk_path.name.lower()
+        exp = EXPECTED_EDITIONS["illsuion-gpt-admin.apk" if is_adm else "illsuion-gpt.apk"]
+    raw = apk_path.read_bytes()
+    print(f"\n=== Verifying {apk_path} ({len(raw):,} bytes / {len(raw)/1048576:.2f} MB) ===")
+    check_zip_and_alignment(raw, exp["is_admin"])
+    apk = APK(str(apk_path))
+    check_manifest_and_resources(apk, exp)
+    check_dex(apk.get_dex(), exp["pkg"])
     check_v1_signature(apk, raw)
     check_v2_signature(apk, raw)
-    print("\nALL 5 APK VERIFICATION CHECKS PASSED!")
+    print(f"ALL 5 CHECKS PASSED FOR {apk_path.name}!")
+
+
+def main():
+    targets = [Path(a) for a in sys.argv[1:]] if len(sys.argv) > 1 else [
+        Path("illsuion-gpt.apk"),
+        Path("illsuion-gpt-admin.apk"),
+    ]
+    for t in targets:
+        verify_one(t)
+    print(f"\nVERIFIED {len(targets)} APK(s) SUCCESSFULLY!")
 
 
 if __name__ == "__main__":

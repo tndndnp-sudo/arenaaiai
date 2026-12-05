@@ -1,17 +1,41 @@
 /**
- * Iskra Local AI — UI Controller & Offline Chat Application
+ * illsuion gpt — UI Controller, Cloud DB Sync & Chat Application
  */
 (function () {
   "use strict";
+
+  const APP_CFG = Object.assign(
+    {
+      edition: "user",
+      isAdmin: false,
+      appName: "illsuion gpt",
+      version: "2.0.0",
+      defaultRepo: "tndndnp-sudo/arenaaiai",
+      defaultBranch: "arena/18f50696-arenaaiai",
+      defaultDbPath: "db/knowledge_base.json",
+      maxGptTokens: 10000,
+    },
+    window.__ILLSUION_CONFIG__ || {}
+  );
+
+  const cloudSync = window.IllsuionCloud || null;
+
+  // Hide app chrome during Admin boot so the lock screen appears without flashing chat UI
+  const appRootEl = document.querySelector(".app");
+  if (APP_CFG.isAdmin && appRootEl) {
+    appRootEl.classList.add("admin-boot-hidden");
+  }
 
   const STORAGE_KEYS = {
     chats: "iskra_chats_v1",
     activeChat: "iskra_active_chat_v1",
     customKB: "iskra_custom_kb_v1",
+    cloudKB: "illsuion_cloud_kb_v1",
+    syncCfg: "illsuion_sync_cfg_v1",
     theme: "iskra_theme_v1",
     mode: "iskra_mode_v1",
     userName: "iskra_user_name_v1",
-    gptOpts: "iskra_gpt_opts_v1",
+    gptOpts: "illsuion_gpt_opts_v2",
     netEnabled: "iskra_net_enabled_v1",
   };
 
@@ -191,23 +215,111 @@
   const miniGpt = new window.IskraNeural.MiniGPTEngine(bundle.minigpt);
   const report = bundle.report;
 
+  const DEFAULT_GPT_OPTS = {
+    temperature: 0.25,
+    topK: 10,
+    topP: 0.9,
+    maxTokens: APP_CFG.maxGptTokens || 10000,
+    ignoreEos: false,
+  };
+
+  function loadInitialCloudDb() {
+    const raw = lsGet(STORAGE_KEYS.cloudKB, null);
+    if (!cloudSync) return { schema: 1, version: 0, note: "", disabled_base_ids: [], overrides: {}, entries: [] };
+    return raw ? cloudSync.hydrateDbPrototypes(raw, encoder) : cloudSync.emptyDb();
+  }
+
+  function loadInitialSyncCfg() {
+    return Object.assign(
+      {
+        repo: APP_CFG.defaultRepo,
+        branch: APP_CFG.defaultBranch,
+        path: APP_CFG.defaultDbPath,
+      },
+      lsGet(STORAGE_KEYS.syncCfg, {})
+    );
+  }
+
   // ---------- App State ----------
   let state = {
     chats: lsGet(STORAGE_KEYS.chats, []),
     activeChatId: lsGet(STORAGE_KEYS.activeChat, null),
     customKB: lsGet(STORAGE_KEYS.customKB, []),
+    cloudDb: loadInitialCloudDb(),
+    syncCfg: loadInitialSyncCfg(),
+    syncingCloud: false,
     theme: lsGet(STORAGE_KEYS.theme, "light"),
     mode: lsGet(STORAGE_KEYS.mode, "hybrid"), // "hybrid" | "gpt"
     internetEnabled: lsGet(STORAGE_KEYS.netEnabled, true),
     userName: lsGet(STORAGE_KEYS.userName, ""),
-    gptOpts: Object.assign(
-      { temperature: 0.25, topK: 10, topP: 0.9, maxTokens: 60 },
-      lsGet(STORAGE_KEYS.gptOpts, {})
-    ),
+    gptOpts: Object.assign({}, DEFAULT_GPT_OPTS, lsGet(STORAGE_KEYS.gptOpts, {})),
     generating: false,
     abortCtrl: null,
     clearArmed: false,
   };
+  state.gptOpts.maxTokens = Math.max(8, Math.min(10000, Math.round(Number(state.gptOpts.maxTokens) || 10000)));
+
+  function getMergedCustomKB() {
+    const cloudEntries = (state.cloudDb && Array.isArray(state.cloudDb.entries)) ? state.cloudDb.entries : [];
+    return [...cloudEntries, ...state.customKB];
+  }
+
+  function getPredictOpts() {
+    return {
+      disabledBaseIds: (state.cloudDb && state.cloudDb.disabled_base_ids) || [],
+      baseOverrides: (state.cloudDb && state.cloudDb.overrides) || {},
+    };
+  }
+
+  function updateCloudUi() {
+    const badge = document.getElementById("cloudBadge");
+    const db = state.cloudDb || {};
+    if (badge) {
+      const cnt = (db.entries || []).length;
+      badge.textContent = db.version > 0 ? `v${db.version}·${cnt}` : (cnt ? String(cnt) : "—");
+    }
+    const banner = document.getElementById("cloudNoteBanner");
+    if (banner) {
+      const note = String(db.note || "").trim();
+      if (note) {
+        banner.textContent = note;
+        banner.style.display = "block";
+      } else {
+        banner.style.display = "none";
+      }
+    }
+  }
+
+  function setCloudDb(nextDb) {
+    state.cloudDb = cloudSync ? cloudSync.hydrateDbPrototypes(nextDb, encoder) : nextDb;
+    lsSet(STORAGE_KEYS.cloudKB, state.cloudDb);
+    updateCloudUi();
+  }
+
+  async function pullCloudDb(opts) {
+    if (!cloudSync) return { ok: false, error: "Модуль синхронизации недоступен." };
+    if (!state.internetEnabled && !(opts && opts.force)) {
+      return { ok: false, error: "Офлайн-режим: включите «Сеть» для обновления базы с GitHub." };
+    }
+    const btn = document.getElementById("btnSyncCloud");
+    state.syncingCloud = true;
+    if (btn) btn.classList.add("syncing");
+    try {
+      const sc = (opts && opts.syncCfg) || state.syncCfg;
+      const res = await cloudSync.pullFromGitHub(sc, {
+        encoder,
+        preferApi: Boolean(opts && opts.preferApi),
+        token: opts && opts.token ? opts.token : "",
+      });
+      if (res.ok && res.db) {
+        setCloudDb(res.db);
+      }
+      return res;
+    } finally {
+      state.syncingCloud = false;
+      if (btn) btn.classList.remove("syncing");
+    }
+  }
 
   function ensureActiveChat() {
     let chat = state.chats.find((c) => c.id === state.activeChatId);
@@ -297,7 +409,7 @@
     }
     const brandSub = document.getElementById("brandSub");
     if (brandSub) {
-      brandSub.textContent = state.internetEnabled ? "v1.1 · Локально + Сеть" : "v1.1 · Офлайн";
+      brandSub.textContent = state.internetEnabled ? "v2.0 · Локально + Сеть" : "v2.0 · Офлайн";
     }
     updateComposerHint();
   }
@@ -305,13 +417,13 @@
   function updateComposerHint() {
     if (state.mode === "gpt") {
       composerHint.textContent =
-        "Режим Mini-GPT · генерация по 1 BPE-токену · команда /Learn_how тоже работает";
+        `Режим Mini-GPT · до ${state.gptOpts.maxTokens} ток. (скользящее окно ${miniGpt.cfg.max_seq}) · /Learn_how работает`;
     } else if (state.internetEnabled) {
       composerHint.textContent =
-        "Локальные нейросети + /Learn_how (и /web) для чтения и обучения из интернета";
+        "illsuion gpt · локальные нейросети + база GitHub + /Learn_how";
     } else {
       composerHint.textContent =
-        "Офлайн-режим (сеть выключена) · все выученные знания работают локально";
+        "Офлайн-режим (сеть выключена) · база и выученные знания работают локально";
     }
   }
 
@@ -451,11 +563,17 @@
         return `<button class="gpt-tok${i === 0 ? " selected" : ""}" data-msg="${msgId}" data-tidx="${i}">${escHtml(display)}</button>`;
       }).join("");
       const firstDetail = renderGptTokDetail(meta.trace[0]);
+      const truncNote = meta.traceTruncated
+        ? ` <span style="opacity:.65">(показаны первые ${meta.trace.length} из ${meta.tokens})</span>`
+        : "";
+      const winNote = meta.slidingWindowUsed
+        ? `<div style="margin-top:6px;font-size:11.5px;color:var(--text-muted)">Задействовано скользящее окно контекста (${miniGpt.cfg.max_seq} ток.) · причина остановки: <code>${escHtml(meta.stoppedBy || "eos")}</code></div>`
+        : "";
       return (
         `<div class="xray-panel" id="xray_${msgId}">` +
-        `<div><div class="xray-title">Сгенерированные BPE-токены (нажмите на любой для Softmax Top-5)</div>` +
+        `<div><div class="xray-title">Сгенерированные BPE-токены (нажмите на любой для Softmax Top-5)${truncNote}</div>` +
         `<div class="gpt-tokens">${toksHtml}</div>` +
-        `<div class="gpt-tok-detail" id="gptdet_${msgId}">${firstDetail}</div></div>` +
+        `<div class="gpt-tok-detail" id="gptdet_${msgId}">${firstDetail}</div>${winNote}</div>` +
         `</div>`
       );
     }
@@ -580,10 +698,14 @@
       }
     }
     if (msg.related && msg.related.length > 0) {
+      const disSet = new Set((state.cloudDb && state.cloudDb.disabled_base_ids) || []);
+      const ovMap = (state.cloudDb && state.cloudDb.overrides) || {};
       for (const rid of msg.related.slice(0, 3)) {
+        if (disSet.has(rid)) continue;
         const entry = encoder.kbById.get(rid);
         if (entry) {
-          const cap = entry.title.charAt(0).toUpperCase() + entry.title.slice(1);
+          const rawTitle = (ovMap[rid] && ovMap[rid].title) || entry.title;
+          const cap = rawTitle.charAt(0).toUpperCase() + rawTitle.slice(1);
           chips.push(`<button class="related-chip" data-ask="${escHtml(cap)}">${escHtml(cap)}</button>`);
         }
       }
@@ -810,14 +932,26 @@
       chatContainer.appendChild(el);
       scrollToBottom();
 
+      const maxLimit = Math.max(8, Math.min(10000, Math.round(Number(state.gptOpts.maxTokens) || 10000)));
       const res = await miniGpt.generateStream(
         text,
         state.gptOpts,
-        (soFar) => {
+        (soFar, _tokRes, tokCount) => {
           botMsg.text = soFar;
           const body = el.querySelector(".md-body");
-          if (body) body.innerHTML = `${renderMarkdown(soFar)}<span class="cursor-blink"></span>`;
-          scrollToBottom();
+          if (body) {
+            // Fast plain-text DOM update for long multi-thousand-token streams; full Markdown on finish
+            if (tokCount > 140) {
+              body.innerHTML =
+                `<div style="white-space:pre-wrap;word-break:break-word">${escHtml(soFar)}<span class="cursor-blink"></span></div>` +
+                `<div style="margin-top:6px;font-size:11px;font-family:var(--font-mono);color:var(--text-muted)">Генерация: ${tokCount} / ${maxLimit} ток. (нажмите ■ для остановки)</div>`;
+            } else {
+              body.innerHTML = `${renderMarkdown(soFar)}<span class="cursor-blink"></span>`;
+            }
+          }
+          // Only auto-scroll if user is already near the bottom
+          const distFromBottom = chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight;
+          if (distFromBottom < 140) scrollToBottom();
         },
         state.abortCtrl
       );
@@ -830,6 +964,9 @@
         elapsedMs: res.elapsedMs,
         tokPerSec: res.tokPerSec,
         trace: res.trace,
+        traceTruncated: Boolean(res.traceTruncated),
+        slidingWindowUsed: Boolean(res.slidingWindowUsed),
+        stoppedBy: res.stoppedBy || "eos",
       };
 
       const freshEl = createMessageEl(botMsg);
@@ -877,10 +1014,13 @@
       return;
     }
 
-    // Context follow-up check ("подробнее", "ещё", "пример") — works for BOTH base KB and web-learned customKB!
+    // Context follow-up check ("подробнее", "ещё", "пример") — works for base KB (with cloud overrides), cloud KB, and local customKB!
     if (chat.lastEntryId && isFollowupQuery(text)) {
+      const ov = state.cloudDb && state.cloudDb.overrides && state.cloudDb.overrides[chat.lastEntryId];
+      const basePrev = encoder.kbById.get(chat.lastEntryId);
       const prev =
-        encoder.kbById.get(chat.lastEntryId) ||
+        (basePrev && ov ? Object.assign({}, basePrev, ov) : basePrev) ||
+        (state.cloudDb && state.cloudDb.entries ? state.cloudDb.entries.find((x) => x.id === chat.lastEntryId) : null) ||
         state.customKB.find((x) => x.id === chat.lastEntryId);
       if (prev && prev.followup) {
         const latencyMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
@@ -890,7 +1030,11 @@
           text: prev.followup,
           related: prev.related || [],
           hasFollowup: false,
-          meta: { kind: "tool", tool: prev.learnedFromWeb ? "Контекст (из сети)" : "Контекст", latencyMs },
+          meta: {
+            kind: "tool",
+            tool: prev.isCloud ? "Контекст (облачная база)" : (prev.learnedFromWeb ? "Контекст (из сети)" : "Контекст"),
+            latencyMs,
+          },
         };
         chat.messages.push(botMsg);
         chatContainer.appendChild(createMessageEl(botMsg));
@@ -900,8 +1044,8 @@
       }
     }
 
-    // Real Neural Bi-Encoder forward pass!
-    const pred = encoder.predict(text, state.customKB);
+    // Real Neural Bi-Encoder forward pass (base 194 + GitHub cloud DB + local /Learn_how)!
+    const pred = encoder.predict(text, getMergedCustomKB(), getPredictOpts());
     let replyText = "";
     let related = [];
     let hasFollowup = false;
@@ -1299,24 +1443,7 @@
     });
   }
 
-  document.getElementById("btnExportKB").addEventListener("click", () => {
-    if (state.customKB.length === 0) {
-      showToast("Нет знаний для экспорта");
-      return;
-    }
-    const payload = JSON.stringify(
-      state.customKB.map((x) => ({
-        title: x.title || (x.questions && x.questions[0]) || "",
-        questions: x.questions,
-        answer: x.answer,
-        followup: x.followup || "",
-        keywords: x.keywords || [],
-        sources: x.sources || [],
-        learnedFromWeb: Boolean(x.learnedFromWeb),
-      })),
-      null,
-      2
-    );
+  function exportJsonFile(filename, payload) {
     if (location.protocol === "file:") {
       copyText(payload);
       showToast("JSON скопирован в буфер обмена");
@@ -1327,7 +1454,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "iskra_custom_knowledge.json";
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1337,6 +1464,27 @@
       copyText(payload);
       showToast("JSON скопирован в буфер обмена");
     }
+  }
+
+  document.getElementById("btnExportKB").addEventListener("click", () => {
+    if (state.customKB.length === 0) {
+      showToast("Нет пользовательских записей");
+      return;
+    }
+    const payload = JSON.stringify(
+      state.customKB.map((x) => ({
+        title: x.title || "",
+        questions: x.questions,
+        answer: x.answer,
+        followup: x.followup || "",
+        keywords: x.keywords || [],
+        sources: x.sources || [],
+        learnedFromWeb: Boolean(x.learnedFromWeb),
+      })),
+      null,
+      2
+    );
+    exportJsonFile("illsuion_gpt_custom_knowledge.json", payload);
   });
 
   document.getElementById("btnImportKB").addEventListener("click", () => {
@@ -1466,10 +1614,11 @@
       `<div class="chart-card" style="font-size:12.5px;color:var(--text-secondary);line-height:1.55">` +
       `<strong style="color:var(--text);display:block;margin-bottom:4px">Архитектура (100% обучено с нуля в Python + NumPy)</strong>` +
       `• <strong>Bi-Encoder</strong>: ${enc.params.toLocaleString("ru-RU")} пар. · словарь ${enc.vocab_size} (слова + char 3/4-граммы) · Attention Pooling · Residual GELU MLP (128→256→128→96) · Cosine Softmax · Int8<br>` +
-      `• <strong>Mini-GPT</strong>: ${gpt.params.toLocaleString("ru-RU")} пар. · BPE ${gpt.vocab_size} ток. (${gpt.bpe_merges} слияний) · ${gpt.n_layers} слоя, ${gpt.n_heads} головы, d=${gpt.d_model}, FFN=${gpt.d_ff}, Pre-LayerNorm, weight tying · Int8<br>` +
-      `• <strong>Датасет</strong>: ${ds.entries} тем (${ds.topics} категорий), ${ds.train_queries} train + ${ds.val_queries} отложенных val + ${ds.ood_queries} OOD-негативов<br>` +
+      `• <strong>Mini-GPT</strong>: ${gpt.params.toLocaleString("ru-RU")} пар. · BPE ${gpt.vocab_size} ток. (${gpt.bpe_merges} слияний) · ${gpt.n_layers} слоя, ${gpt.n_heads} головы, d=${gpt.d_model}, FFN=${gpt.d_ff}, до <strong>10 000 токенов</strong> на сообщение (скользящее окно ${miniGpt.cfg.max_seq}) · Int8<br>` +
+      `• <strong>Датасет</strong>: ${ds.entries} базовых тем (${ds.topics} категорий), ${ds.train_queries} train + ${ds.val_queries} отложенных val + ${ds.ood_queries} OOD-негативов<br>` +
+      `• <strong>Облачная база GitHub</strong>: версия <strong>v${(state.cloudDb && state.cloudDb.version) || 0}</strong> · тем: <strong>${(state.cloudDb && state.cloudDb.entries ? state.cloudDb.entries.length : 0)}</strong> · правок базовых: <strong>${Object.keys((state.cloudDb && state.cloudDb.overrides) || {}).length}</strong> · редакция: <strong>${APP_CFG.isAdmin ? "Admin" : "User"} v${escHtml(APP_CFG.version || "2.0.0")}</strong><br>` +
       `• <strong>OOD-фильтр</strong>: отсев неизвестных ${(enc.ood_reject_rate * 100).toFixed(1)}%, допуск своих ${(enc.in_domain_accept_rate * 100).toFixed(1)}% (порог ${enc.low_threshold})<br>` +
-      `• <strong>Интернет и /Learn_how</strong>: HTTPS-поиск и чтение страниц (Википедия, wikiHow, Stack Overflow, GitHub, PyPI/npm, веб-страницы и прямые URL) только по запросу; выучено записей: <strong>${state.customKB.length}</strong> (из сети: <strong>${state.customKB.filter((x) => x.learnedFromWeb).length}</strong>). Можно отключить переключателем «Сеть / Офлайн».` +
+      `• <strong>Интернет и /Learn_how</strong>: HTTPS-поиск и чтение страниц (Википедия, wikiHow, Stack Overflow, GitHub, PyPI/npm, веб-страницы и прямые URL) только по запросу; локально выучено: <strong>${state.customKB.length}</strong> (из сети: <strong>${state.customKB.filter((x) => x.learnedFromWeb).length}</strong>).` +
       `</div>` +
 
       `<div class="chart-card">` +
@@ -1573,10 +1722,11 @@
     applyTheme(state.theme === "dark" ? "light" : "dark");
   });
 
-  // Mini-GPT range sliders
+  // Mini-GPT range sliders + numeric 10k token input + <EOS> toggle + reset
   const bindSlider = (id, valId, key, fmt) => {
     const el = document.getElementById(id);
     const vel = document.getElementById(valId);
+    if (!el || !vel) return;
     el.value = state.gptOpts[key];
     vel.textContent = fmt(state.gptOpts[key]);
     el.addEventListener("input", () => {
@@ -1588,7 +1738,65 @@
   bindSlider("ctrlTemp", "valTemp", "temperature", (v) => v.toFixed(2));
   bindSlider("ctrlTopK", "valTopK", "topK", (v) => String(Math.round(v)));
   bindSlider("ctrlTopP", "valTopP", "topP", (v) => v.toFixed(2));
-  bindSlider("ctrlMaxTok", "valMaxTok", "maxTokens", (v) => String(Math.round(v)));
+
+  const ctrlMaxTok = document.getElementById("ctrlMaxTok");
+  const numMaxTok = document.getElementById("numMaxTok");
+  const syncMaxTok = (rawVal) => {
+    const v = Math.max(16, Math.min(10000, Math.round(Number(rawVal) || 10000)));
+    state.gptOpts.maxTokens = v;
+    if (ctrlMaxTok) ctrlMaxTok.value = v;
+    if (numMaxTok) numMaxTok.value = v;
+    lsSet(STORAGE_KEYS.gptOpts, state.gptOpts);
+    updateComposerHint();
+  };
+  if (ctrlMaxTok) {
+    ctrlMaxTok.value = state.gptOpts.maxTokens;
+    ctrlMaxTok.addEventListener("input", () => syncMaxTok(ctrlMaxTok.value));
+  }
+  if (numMaxTok) {
+    numMaxTok.value = state.gptOpts.maxTokens;
+    numMaxTok.addEventListener("change", () => syncMaxTok(numMaxTok.value));
+  }
+
+  const chkIgnoreEos = document.getElementById("chkIgnoreEos");
+  if (chkIgnoreEos) {
+    chkIgnoreEos.checked = Boolean(state.gptOpts.ignoreEos);
+    chkIgnoreEos.addEventListener("change", () => {
+      state.gptOpts.ignoreEos = chkIgnoreEos.checked;
+      lsSet(STORAGE_KEYS.gptOpts, state.gptOpts);
+    });
+  }
+
+  const btnResetGpt = document.getElementById("btnResetGpt");
+  if (btnResetGpt) {
+    btnResetGpt.addEventListener("click", () => {
+      state.gptOpts = Object.assign({}, DEFAULT_GPT_OPTS);
+      lsSet(STORAGE_KEYS.gptOpts, state.gptOpts);
+      document.getElementById("ctrlTemp").value = state.gptOpts.temperature;
+      document.getElementById("valTemp").textContent = state.gptOpts.temperature.toFixed(2);
+      document.getElementById("ctrlTopK").value = state.gptOpts.topK;
+      document.getElementById("valTopK").textContent = String(state.gptOpts.topK);
+      document.getElementById("ctrlTopP").value = state.gptOpts.topP;
+      document.getElementById("valTopP").textContent = state.gptOpts.topP.toFixed(2);
+      syncMaxTok(state.gptOpts.maxTokens);
+      if (chkIgnoreEos) chkIgnoreEos.checked = false;
+      showToast("Настройки Mini-GPT сброшены (до 10 000 ток.)");
+    });
+  }
+
+  // Cloud DB manual sync button (available in BOTH User and Admin APKs)
+  const btnSyncCloud = document.getElementById("btnSyncCloud");
+  if (btnSyncCloud) {
+    btnSyncCloud.addEventListener("click", async () => {
+      if (state.syncingCloud) return;
+      const res = await pullCloudDb({ preferApi: APP_CFG.isAdmin });
+      if (res.ok) {
+        showToast(`База обновлена: v${res.db.version} (${res.db.entries.length} тем)`);
+      } else {
+        showToast(res.error || "Не удалось обновить базу");
+      }
+    });
+  }
 
   // Welcome prompt chips
   document.getElementById("promptGrid").addEventListener("click", (ev) => {
@@ -1639,9 +1847,58 @@
   applyTheme(state.theme);
   applyMode(state.mode);
   applyInternet(state.internetEnabled);
+  updateCloudUi();
   if (isMobile()) sidebar.classList.remove("collapsed");
   ensureActiveChat();
   renderChatList();
   renderActiveChat();
   syncSendBtn();
+
+  // Auto-sync shared knowledge_base.json from GitHub in background when online
+  // (Skip silently in Admin APK when there are unpushed local DB edits!)
+  const hasUnsavedAdminEdits = APP_CFG.isAdmin && Boolean(lsGet("illsuion_admin_dirty_v1", false));
+  if (state.internetEnabled && cloudSync && !hasUnsavedAdminEdits) {
+    setTimeout(() => {
+      pullCloudDb({ preferApi: false }).then((res) => {
+        if (res && res.ok && res.db && res.db.version > 0) {
+          updateCloudUi();
+        }
+      }).catch(() => {});
+    }, 350);
+  }
+
+  // Conditionally load Admin panel ONLY in Admin edition (js/admin.js is omitted from User APK)
+  if (APP_CFG.isAdmin) {
+    document.title = "illsuion gpt Admin";
+    const mountAdmin = () => {
+      if (window.IllsuionAdmin && typeof window.IllsuionAdmin.initAdmin === "function") {
+        window.IllsuionAdmin.initAdmin({
+          appConfig: APP_CFG,
+          encoder,
+          getCloudDb: () => state.cloudDb,
+          setCloudDb,
+          getCustomKB: () => state.customKB,
+          getSyncCfg: () => state.syncCfg,
+          setSyncCfg: (next) => {
+            state.syncCfg = Object.assign({}, state.syncCfg, next);
+            lsSet(STORAGE_KEYS.syncCfg, state.syncCfg);
+          },
+          pullCloudDb,
+          exportJsonFile,
+          showToast,
+          closeSidebarIfMobile: () => { if (isMobile()) closeSidebar(); },
+        });
+      }
+      if (appRootEl) appRootEl.classList.remove("admin-boot-hidden");
+    };
+    if (window.IllsuionAdmin) {
+      mountAdmin();
+    } else {
+      const s = document.createElement("script");
+      s.src = "js/admin.js";
+      s.onload = mountAdmin;
+      s.onerror = () => { if (appRootEl) appRootEl.classList.remove("admin-boot-hidden"); };
+      document.body.appendChild(s);
+    }
+  }
 })();

@@ -3,15 +3,27 @@ plugins {
 }
 
 android {
-    namespace 'com.iskra.localai'
+    namespace 'com.illsuion.gpt'
     compileSdk 34
 
     defaultConfig {
-        applicationId "com.iskra.localai"
+        applicationId "com.illsuion.gpt"
         minSdk 24
         targetSdk 34
-        versionCode 2
-        versionName "1.1.0"
+        versionCode 3
+        versionName "2.0.0"
+    }
+
+    flavorDimensions += "edition"
+    productFlavors {
+        user {
+            dimension "edition"
+        }
+        admin {
+            dimension "edition"
+            applicationIdSuffix ".admin"
+            versionNameSuffix "-admin"
+        }
     }
 
     buildTypes {

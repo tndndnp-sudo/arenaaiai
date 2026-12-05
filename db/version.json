@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "app": "pspwlkMT",
+  "package": "com.pspwlk.mt",
+  "latest_version_name": "1.0.0",
+  "latest_version_code": 1,
+  "min_native_version_code": 1,
+  "repo": "tndndnp-sudo/arenaaiai",
+  "branch": "arena/18f50696-arenaaiai",
+  "built_at": "2026-12-05T20:51:46Z",
+  "changelog": "v1.0.0: Релиз pspwlkMT — двухпанельный Root-проводник (su/Magisk/KernelSU/APatch), IDE на 22+ языка с офлайн-подсветкой/Live Preview/Run, 6 живых тем (Vibe Neon + Lo-Fi, Hacker Matrix + CRT, Halloween, Новый год + гирлянда/салют/таймер, Sakura, OLED), APK/AXML/DEX Inspector, SQLite Studio, HEX-редактор, Code/Folder Diff, Disk Treemap, Поиск дубликатов, Wi-Fi File Server, AES-256-GCM Сейф, маскировка «Калькулятор» и In-App OTA.",
+  "ota_path": "db/ota_bundle.json",
+  "ota_size": 295323,
+  "ota_sha256": "84fcd504bc9e56bf405c5633f80bb117b5e4fb2271141f6f850a61467459aaab",
+  "apk_path": "pspwlkMT.apk",
+  "apk_size": 0,
+  "apk_sha256": ""
+}

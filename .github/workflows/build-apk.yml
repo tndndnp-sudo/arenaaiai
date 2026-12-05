@@ -1,0 +1,129 @@
+name: Build pspwlkMT Release APK
+
+on:
+  push:
+    branches: ["main", "arena/**"]
+    paths-ignore:
+      - "README.md"
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check JS & Python syntax + verify OTA bundle
+        run: |
+          set -euo pipefail
+          for f in android/app/src/main/assets/js/*.js; do
+            node --check "$f"
+          done
+          python3 -m py_compile ota_build.py server.py
+          python3 ota_build.py
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Locate Android SDK & install build-tools 34 if needed
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=${SDK}" >> "$GITHUB_ENV"
+          echo "sdk.dir=${SDK}" > android/local.properties
+          BT=$(ls -d "${SDK}/build-tools/"* 2>/dev/null | sort -V | tail -n1 || true)
+          if [ -z "$BT" ]; then
+            yes | "${SDK}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" >/dev/null
+            BT="${SDK}/build-tools/34.0.0"
+          fi
+          echo "BUILD_TOOLS=${BT}" >> "$GITHUB_ENV"
+          echo "Using SDK=${SDK}, BUILD_TOOLS=${BT}"
+
+      - name: Cache persistent signing keystore (used when repo secrets are not set)
+        id: ks-cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/pspwlk_ks
+          key: pspwlkmt-release-keystore-v1
+
+      - name: Prepare signing keystore (never committed to Git)
+        env:
+          KS_B64: ${{ secrets.PSPWLK_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.PSPWLK_KEYSTORE_PASS }}
+          KS_ALIAS: ${{ secrets.PSPWLK_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.PSPWLK_KEY_PASS }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/pspwlk_ks
+          KS="/tmp/pspwlk_ks/release.p12"
+          if [ -n "${KS_B64}" ]; then
+            echo "${KS_B64}" | base64 -d > "${KS}"
+            echo "SIGN_ALIAS=${KS_ALIAS:-pspwlkmt}" >> "$GITHUB_ENV"
+            echo "SIGN_PASS=${KS_PASS}" >> "$GITHUB_ENV"
+            echo "SIGN_KEY_PASS=${KEY_PASS:-$KS_PASS}" >> "$GITHUB_ENV"
+            echo "Using repository secret keystore."
+          else
+            if [ ! -f "${KS}" ]; then
+              GEN_PASS=$(openssl rand -hex 24)
+              echo -n "${GEN_PASS}" > /tmp/pspwlk_ks/.pass
+              chmod 600 /tmp/pspwlk_ks/.pass
+              keytool -genkeypair -v \
+                -keystore "${KS}" -storetype PKCS12 \
+                -storepass "${GEN_PASS}" -keypass "${GEN_PASS}" \
+                -alias pspwlkmt \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=pspwlkMT, O=pspwlk, C=DE" >/dev/null 2>&1
+              echo "Generated fresh persistent PKCS12 keystore (cached in Actions)."
+            else
+              echo "Reusing cached persistent PKCS12 keystore."
+            fi
+            PASS=$(cat /tmp/pspwlk_ks/.pass)
+            echo "::add-mask::${PASS}"
+            echo "SIGN_ALIAS=pspwlkmt" >> "$GITHUB_ENV"
+            echo "SIGN_PASS=${PASS}" >> "$GITHUB_ENV"
+            echo "SIGN_KEY_PASS=${PASS}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Compile Release APK (with R8 minification & resource shrinking)
+        working-directory: android
+        run: |
+          gradle :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Align, Sign (v1 + v2 + v3) & Verify APK with official Android SDK tools
+        run: |
+          set -euo pipefail
+          UNSIGNED="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          test -f "${UNSIGNED}"
+          "${BUILD_TOOLS}/zipalign" -p -f 4 "${UNSIGNED}" /tmp/pspwlkMT-aligned.apk
+          "${BUILD_TOOLS}/apksigner" sign \
+            --ks /tmp/pspwlk_ks/release.p12 \
+            --ks-type PKCS12 \
+            --ks-key-alias "${SIGN_ALIAS}" \
+            --ks-pass "env:SIGN_PASS" \
+            --key-pass "env:SIGN_KEY_PASS" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out pspwlkMT.apk \
+            /tmp/pspwlkMT-aligned.apk
+          "${BUILD_TOOLS}/apksigner" verify --verbose --print-certs pspwlkMT.apk
+          "${BUILD_TOOLS}/aapt2" dump badging pspwlkMT.apk | head -n 12
+          ls -lh pspwlkMT.apk
+          sha256sum pspwlkMT.apk
+
+      - name: Upload signed pspwlkMT.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pspwlkMT-apk
+          path: pspwlkMT.apk
+          retention-days: 90

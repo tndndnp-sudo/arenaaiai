@@ -1,0 +1,26 @@
+# Build & IDE
+.gradle/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.iml
+.idea/
+.DS_Store
+
+# Signing keys (NEVER commit private keys!)
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+
+# Python & cache
+.venv/
+.cache/
+__pycache__/
+*.pyc
+*.pyo
+*.log
+tmp/

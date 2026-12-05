@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="ru" data-theme="vibe">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#090B14">
+  <title>pspwlkMT — Root Explorer & IDE</title>
+  <link id="baseStylesheet" rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="appRoot">
+    <!-- Fullscreen animated background canvas (Aurora / Matrix / Bats / Snow / Fireworks / Sakura) -->
+    <canvas id="fxCanvas" aria-hidden="true"></canvas>
+
+    <!-- Halloween corner cobwebs SVG overlay -->
+    <div id="hwDecor" class="hw-decor" aria-hidden="true" style="display:none">
+      <svg class="hw-web left" viewBox="0 0 140 140"><g stroke="rgba(255,180,120,0.22)" stroke-width="1" fill="none">
+        <line x1="0" y1="0" x2="140" y2="15"/><line x1="0" y1="0" x2="120" y2="75"/><line x1="0" y1="0" x2="75" y2="120"/><line x1="0" y1="0" x2="15" y2="140"/>
+        <path d="M 35 4 Q 30 22 20 30 Q 10 36 4 35"/><path d="M 70 8 Q 62 42 42 62 Q 22 72 8 70"/><path d="M 105 12 Q 92 60 62 92 Q 35 106 12 105"/>
+      </g></svg>
+      <svg class="hw-web right" viewBox="0 0 140 140"><g stroke="rgba(255,180,120,0.22)" stroke-width="1" fill="none">
+        <line x1="140" y1="0" x2="0" y2="15"/><line x1="140" y1="0" x2="20" y2="75"/><line x1="140" y1="0" x2="65" y2="120"/><line x1="140" y1="0" x2="125" y2="140"/>
+        <path d="M 105 4 Q 110 22 120 30 Q 130 36 136 35"/><path d="M 70 8 Q 78 42 98 62 Q 118 72 132 70"/><path d="M 35 12 Q 48 60 78 92 Q 105 106 128 105"/>
+      </g></svg>
+    </div>
+
+    <!-- App Shell -->
+    <div class="shell">
+      <!-- Topbar -->
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-logo">#_</span>
+          <div class="brand-txt">
+            <span class="brand-name" data-text="pspwlkMT">pspwlkMT</span>
+            <span class="brand-ver">v1.0.0</span>
+          </div>
+          <button type="button" id="rootPill" class="root-pill off" title="Проверить Root (su)">USER</button>
+          <span id="nyCountdownPill" class="ny-pill" style="display:none">🎄 До НГ…</span>
+        </div>
+        <div class="top-actions">
+          <button type="button" id="btnThemePerk" class="tb-btn perk" title="Фишка темы">🎵 Lo-Fi</button>
+          <button type="button" id="btnQuickTheme" class="tb-btn ico" title="Сменить стиль">🌌</button>
+          <button type="button" id="btnLockNow" class="tb-btn ico" title="Блокировка">🔓</button>
+          <button type="button" id="btnOtaTop" class="tb-btn ico rel" title="Обновления (In-App OTA)">🔄<span id="otaBadgeDot" class="ota-dot" style="display:none"></span></button>
+        </div>
+      </header>
+
+      <!-- New Year animated string lights garland -->
+      <div id="nyGarland" class="ny-garland" aria-hidden="true" style="display:none"></div>
+
+      <!-- Main views -->
+      <main class="main">
+        <!-- VIEW 1: DUAL-PANE ROOT FILE EXPLORER -->
+        <section id="view_files" class="view active">
+          <div class="subbar">
+            <div class="pane-switch">
+              <button type="button" id="tabPaneA" class="ps-btn active">A</button>
+              <button type="button" id="tabPaneB" class="ps-btn">B</button>
+              <button type="button" id="btnSplitToggle" class="ps-btn" title="2 панели (как MT Manager)">◫</button>
+            </div>
+            <div class="bm-bar" id="bmBar"></div>
+            <div class="exp-tools">
+              <select id="sortSel" class="inp xs" title="Сортировка">
+                <option value="name">Имя</option>
+                <option value="size">Размер</option>
+                <option value="time">Дата</option>
+                <option value="ext">Тип</option>
+              </select>
+              <button type="button" id="btnSortDir" class="tb-btn xs" title="Направление">↑</button>
+              <button type="button" id="btnSearchTop" class="tb-btn xs" title="Поиск / Grep">🔍</button>
+              <button type="button" id="btnNewItem" class="tb-btn xs accent" title="Создать">＋</button>
+            </div>
+          </div>
+
+          <!-- Multi-selection floating bar -->
+          <div id="selBar" class="sel-bar" style="display:none">
+            <span id="selCount" class="sel-cnt">Выбрано: 0</span>
+            <div class="sel-acts">
+              <button type="button" id="selCopy" class="btn xs primary">📋 Копир.</button>
+              <button type="button" id="selMove" class="btn xs ghost">✂ Перен.</button>
+              <button type="button" id="selZip" class="btn xs ghost">🗜 ZIP</button>
+              <button type="button" id="selRen" class="btn xs ghost">✏ Ren</button>
+              <button type="button" id="selDel" class="btn xs danger">🗑</button>
+              <button type="button" id="selClr" class="btn xs ghost">✕</button>
+            </div>
+          </div>
+
+          <!-- Dual Panes -->
+          <div id="panesGrid" class="panes-grid">
+            <div id="paneA" class="pane active-pane">
+              <div class="pane-head">
+                <span class="pane-tag">A</span>
+                <button type="button" id="upA" class="p-btn" title="Вверх">↑</button>
+                <div id="bcA" class="breadcrumbs"></div>
+                <button type="button" id="allA" class="p-btn" title="Выбрать все">☑</button>
+                <button type="button" id="refA" class="p-btn" title="Обновить">↻</button>
+              </div>
+              <div class="pane-flt"><input id="fltA" class="flt-inp" placeholder="Быстрый фильтр в панели A…"></div>
+              <div id="listA" class="file-list"></div>
+              <div id="statA" class="pane-foot"></div>
+            </div>
+
+            <div id="paneB" class="pane">
+              <div class="pane-head">
+                <span class="pane-tag">B</span>
+                <button type="button" id="upB" class="p-btn" title="Вверх">↑</button>
+                <div id="bcB" class="breadcrumbs"></div>
+                <button type="button" id="allB" class="p-btn" title="Выбрать все">☑</button>
+                <button type="button" id="refB" class="p-btn" title="Обновить">↻</button>
+              </div>
+              <div class="pane-flt"><input id="fltB" class="flt-inp" placeholder="Быстрый фильтр в панели B…"></div>
+              <div id="listB" class="file-list"></div>
+              <div id="statB" class="pane-foot"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: MULTI-TAB CODE IDE -->
+        <section id="view_ide" class="view">
+          <div id="ideTabs" class="ide-tabs"></div>
+          <div class="ide-toolbar">
+            <button type="button" id="btnIdeSave" class="tb-btn xs accent">💾 Сохр.</button>
+            <button type="button" id="btnIdeRun" class="tb-btn xs ok">▶ Run</button>
+            <button type="button" id="btnIdeFmt" class="tb-btn xs" title="Форматировать">✨</button>
+            <button type="button" id="btnIdeFind" class="tb-btn xs" title="Поиск и замена">🔍</button>
+            <button type="button" id="btnIdeGoto" class="tb-btn xs" title="Перейти к строке">#:</button>
+            <button type="button" id="btnIdeDiff" class="tb-btn xs" title="Изменения (Diff)">🔀</button>
+            <button type="button" id="btnIdeWrap" class="tb-btn xs" title="Перенос строк">↩</button>
+            <select id="ideLangSel" class="inp xs" title="Язык подсветки"></select>
+            <select id="ideEncSel" class="inp xs" title="Кодировка">
+              <option value="UTF-8">UTF-8</option>
+              <option value="UTF-16">UTF-16</option>
+              <option value="windows-1251">Win-1251</option>
+              <option value="ISO-8859-1">Latin-1</option>
+            </select>
+          </div>
+          <div id="ideFindBar" class="ide-findbar" style="display:none">
+            <input id="ideFindInp" class="inp xs mono" placeholder="Найти…">
+            <input id="ideRepInp" class="inp xs mono" placeholder="Заменить на…">
+            <label class="radio-chip xs"><input type="checkbox" id="ideFindRe"> .*</label>
+            <button type="button" id="btnIdeReplaceAll" class="btn xs primary">Заменить всё</button>
+          </div>
+          <div id="ideEmpty" class="ide-empty">
+            <div style="font-size:38px">⚡</div>
+            <h3>pspwlkMT Code IDE</h3>
+            <p class="muted">22+ языка с офлайн-подсветкой синтаксиса (Python, JS/TS, C/C++, Java, Kotlin, Rust, Go, Smali, Bash, SQL, XML, JSON, HTML/CSS…), live-превью и запуск скриптов.</p>
+            <button type="button" id="btnIdeEmptyNew" class="btn primary">✨ Создать из шаблона</button>
+          </div>
+          <div id="ideEditorWrap" class="ide-wrap" style="display:none">
+            <pre id="ideGutter" class="ide-gutter" aria-hidden="true"></pre>
+            <div class="ide-surface">
+              <pre id="ideHighlight" class="ide-code" aria-hidden="true"></pre>
+              <textarea id="ideTextarea" class="ide-ta" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>
+            </div>
+          </div>
+          <div id="ideSymBar" class="ide-symbar"></div>
+          <div id="ideStatus" class="ide-status mono">Готов</div>
+        </section>
+
+        <!-- VIEW 3: ROOT / USER TERMINAL -->
+        <section id="view_term" class="view">
+          <div class="term-top">
+            <button type="button" id="btnTermRoot" class="tb-btn xs" title="Выполнять через su (Root)"># su</button>
+            <span id="termCwdLabel" class="mono sm muted" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">/storage/emulated/0</span>
+            <button type="button" id="btnTermClear" class="tb-btn xs">🧹 Очистить</button>
+          </div>
+          <div class="term-chips">
+            <button type="button" class="chip" data-tcmd="id">id</button>
+            <button type="button" class="chip" data-tcmd="su -v">su -v</button>
+            <button type="button" class="chip" data-tcmd="uname -a">uname</button>
+            <button type="button" class="chip" data-tcmd="ls -la">ls -la</button>
+            <button type="button" class="chip" data-tcmd="df -h">df -h</button>
+            <button type="button" class="chip" data-tcmd="ps -A | head -n 25">ps</button>
+            <button type="button" class="chip" data-tcmd="getprop ro.build.version.release">android ver</button>
+            <button type="button" class="chip" data-tcmd="cat /proc/version">kernel</button>
+          </div>
+          <div id="termOut" class="term-out mono"></div>
+          <div class="term-input-row">
+            <span class="mono" style="color:var(--accent);font-weight:700">$</span>
+            <input id="termInput" class="inp mono" placeholder="Введите shell / root команду…" autocomplete="off" autocapitalize="off">
+            <button type="button" id="btnTermRun" class="btn primary sm">▶</button>
+          </div>
+        </section>
+
+        <!-- VIEW 4: CUSTOM TOOLS HUB -->
+        <section id="view_tools" class="view scroll-view">
+          <div class="view-hdr">
+            <h2>🧰 Супер-инструменты pspwlkMT</h2>
+            <p class="muted sm">Всё из MT Manager + Disk Treemap, Дубликаты, Wi-Fi File Server, AES-256 Сейф, SQLite Studio и Live Logcat</p>
+          </div>
+          <div id="toolsGrid" class="hub-grid"></div>
+        </section>
+
+        <!-- VIEW 5: STYLE, PRIVACY & OTA STUDIO -->
+        <section id="view_settings" class="view scroll-view">
+          <div id="settingsBody" class="settings-wrap"></div>
+        </section>
+      </main>
+
+      <!-- Bottom Glass Dock Navigation -->
+      <nav class="dock" aria-label="Навигация">
+        <button type="button" class="dock-btn active" data-nav="files"><span>📂</span><small>Файлы</small></button>
+        <button type="button" class="dock-btn" data-nav="ide"><span>⚡</span><small>IDE</small></button>
+        <button type="button" class="dock-btn" data-nav="term"><span>&gt;_</span><small>Терминал</small></button>
+        <button type="button" class="dock-btn" data-nav="tools"><span>🧰</span><small>Инструм.</small></button>
+        <button type="button" class="dock-btn" data-nav="settings"><span>🎨</span><small>Стиль</small></button>
+      </nav>
+    </div>
+
+    <!-- Universal Modal -->
+    <div id="modalOverlay" class="modal-overlay" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h3 id="modalTitle"></h3>
+          <button type="button" id="modalClose" class="p-btn">✕</button>
+        </div>
+        <div id="modalBody" class="modal-body"></div>
+      </div>
+    </div>
+
+    <!-- PIN / Decoy Calculator Lock Overlay -->
+    <div id="lockOverlay" class="lock-overlay"></div>
+
+    <!-- Toast -->
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <script src="js/app_config.js"></script>
+  <script src="js/ota_boot.js"></script>
+</body>
+</html>

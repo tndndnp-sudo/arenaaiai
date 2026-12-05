@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """
-Lightweight local HTTP preview server for illsuion gpt v2.0.0.
+Lightweight local HTTP preview server for illsuion gpt v2.2.0.
 - Serves android/app/src/main/assets/ on 0.0.0.0:8000
 - Supports ?admin=1 preview mode overlaying android/app/src/admin/assets/ (lock screen + DB editor)
 - Injects preview-only download buttons for illsuion-gpt.apk (User) & illsuion-gpt-admin.apk (Admin)
 - Serves /db/knowledge_base.json as a same-origin fallback during local preview
-- Exposes SSRF-safe HTTPS-only /api/fetch?url=... for desktop browser previews
+- Exposes SSRF-safe HTTPS-only GET /api/fetch?url=... and POST /api/llm for desktop browser previews
   (inside the Android APKs, WebView fetches HTTPS directly without any proxy).
 """
 
 import http.server
 import ipaddress
+import json
 import os
 import socket
 import socketserver
@@ -120,6 +121,38 @@ def _safe_fetch_https(start_url: str) -> tuple[int, str, bytes]:
     raise ValueError("too many redirects")
 
 
+ALLOWED_LLM_HEADERS = {"content-type", "accept", "authorization", "http-referer", "x-title"}
+MAX_LLM_REQ_BYTES = 512 * 1024
+
+
+def _safe_post_llm(target_url: str, req_headers: dict, body_bytes: bytes) -> tuple[int, str, bytes]:
+    ok, info = _is_safe_public_https(target_url)
+    if not ok:
+        raise ValueError(info)
+    safe_headers = {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 IllsuionGPT/2.2",
+        "Content-Type": "application/json",
+    }
+    if isinstance(req_headers, dict):
+        for k, v in req_headers.items():
+            kl = str(k).lower().strip()
+            if kl in ALLOWED_LLM_HEADERS and isinstance(v, str) and "\r" not in v and "\n" not in v:
+                safe_headers[str(k).strip()] = v[:2048]
+    req = urllib.request.Request(info, data=body_bytes, method="POST", headers=safe_headers)
+    try:
+        with _OPENER.open(req, timeout=45) as resp:
+            ctype = resp.headers.get("Content-Type", "application/json; charset=utf-8")
+            data = resp.read(MAX_PROXY_BYTES)
+            return resp.status, ctype, data
+    except urllib.error.HTTPError as e:
+        err_body = b""
+        try:
+            err_body = e.read(65536)
+        except Exception:
+            pass
+        return e.code, "application/json; charset=utf-8", err_body or f"Upstream HTTP {e.code}".encode("utf-8")
+
+
 def _build_preview_html(is_admin: bool = False) -> bytes:
     html = (ASSETS_DIR / "index.html").read_text(encoding="utf-8")
     if is_admin:
@@ -141,7 +174,7 @@ def _build_preview_html(is_admin: bool = False) -> bytes:
         mb = USER_APK_PATH.stat().st_size / (1024 * 1024)
         buttons.append(
             f'<a class="apk-dl-btn" href="illsuion-gpt.apk" download="illsuion-gpt.apk" '
-            f'title="Скачать illsuion gpt APK для пользователей (v2.1.0)">'
+            f'title="Скачать illsuion gpt APK для пользователей (v2.2.0)">'
             f'{dl_icon}<span>APK</span><span class="apk-dl-size">· {mb:.2f} МБ</span></a>'
         )
     if ADMIN_APK_PATH.exists():
@@ -250,6 +283,59 @@ class IllsuionHandler(http.server.SimpleHTTPRequestHandler):
             return True
         return False
 
+    def _serve_llm_proxy(self):
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.send_error(400, "invalid content-length")
+            return
+        if length <= 0 or length > MAX_LLM_REQ_BYTES:
+            self.send_error(413, "payload too large or empty")
+            return
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            target = str(payload.get("url") or "").strip()
+            headers = payload.get("headers") or {}
+            raw_body = payload.get("body", "{}")
+            body_bytes = raw_body.encode("utf-8") if isinstance(raw_body, str) else json.dumps(raw_body).encode("utf-8")
+        except Exception as e:
+            self.send_error(400, f"bad json: {e}")
+            return
+        try:
+            code, ctype, data = _safe_post_llm(target, headers, body_bytes)
+        except ValueError as e:
+            msg = json.dumps({"error": {"message": f"Blocked: {e}"}}).encode("utf-8")
+            self.send_response(403)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(msg)))
+            self.end_headers()
+            self.wfile.write(msg)
+            return
+        except Exception as e:
+            msg = json.dumps({"error": {"message": f"Upstream failed: {e}"}}).encode("utf-8")
+            self.send_response(502)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(msg)))
+            self.end_headers()
+            self.wfile.write(msg)
+            return
+
+        self.send_response(code)
+        cl = ctype.lower()
+        safe_ct = "text/plain; charset=utf-8" if "event-stream" in cl else ("application/json; charset=utf-8" if "json" in cl else "text/plain; charset=utf-8")
+        self.send_header("Content-Type", safe_ct)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        parts = urlsplit(self.path)
+        if parts.path == "/api/llm":
+            self._serve_llm_proxy()
+            return
+        self.send_error(404, "not found")
+
     def do_HEAD(self):
         if not self._route(head_only=True):
             super().do_HEAD()
@@ -270,7 +356,7 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
 def main():
     with ThreadingHTTPServer(("0.0.0.0", PORT), IllsuionHandler) as httpd:
-        print(f"illsuion gpt v2.1.0 preview serving {ASSETS_DIR} on http://0.0.0.0:{PORT}", flush=True)
+        print(f"illsuion gpt v2.2.0 preview serving {ASSETS_DIR} on http://0.0.0.0:{PORT}", flush=True)
         httpd.serve_forever()
 
 

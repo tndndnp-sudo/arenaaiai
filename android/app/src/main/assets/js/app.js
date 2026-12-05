@@ -9,7 +9,7 @@
       edition: "user",
       isAdmin: false,
       appName: "illsuion gpt",
-      version: "2.1.0",
+      version: "2.2.0",
       defaultRepo: "tndndnp-sudo/arenaaiai",
       defaultBranch: "arena/18f50696-arenaaiai",
       defaultDbPath: "db/knowledge_base.json",
@@ -366,13 +366,24 @@
   const iconStop = document.getElementById("iconStop");
   const modeHybridBtn = document.getElementById("modeHybrid");
   const modeGptBtn = document.getElementById("modeGpt");
+  const modeApiBtn = document.getElementById("modeApi");
   const gptControls = document.getElementById("gptControls");
+  const apiControls = document.getElementById("apiControls");
+  const apiProviderQuick = document.getElementById("apiProviderQuick");
+  const apiModelQuick = document.getElementById("apiModelQuick");
+  const btnApiRefreshQuick = document.getElementById("btnApiRefreshQuick");
+  const btnApiSettingsQuick = document.getElementById("btnApiSettingsQuick");
+  const apiKeyStatusPill = document.getElementById("apiKeyStatusPill");
+  const apiLimitQuick = document.getElementById("apiLimitQuick");
+  const apiSideBadge = document.getElementById("apiSideBadge");
   const composerHint = document.getElementById("composerHint");
   const customCountBadge = document.getElementById("customCountBadge");
   const statusParams = document.getElementById("statusParams");
   const btnNetToggle = document.getElementById("btnNetToggle");
   const netToggleLabel = document.getElementById("netToggleLabel");
   const webLearner = window.IskraWebLearner || null;
+  const freeApi = window.IllsuionFreeAPI || null;
+  state.apiCfg = freeApi ? freeApi.loadConfig() : null;
   let autoLearner = null;
   let autoSnap = null;
 
@@ -411,7 +422,7 @@
     }
     const brandSub = document.getElementById("brandSub");
     if (brandSub) {
-      brandSub.textContent = state.internetEnabled ? "v2.1 · Локально + Сеть" : "v2.1 · Офлайн";
+      brandSub.textContent = state.internetEnabled ? "v2.2 · Локально + API" : "v2.2 · Офлайн";
     }
     if (autoLearner) autoLearner.onEnvironmentChange();
     updateComposerHint();
@@ -429,7 +440,15 @@
       composerHint.classList.add("auto-done");
       return;
     }
-    if (state.mode === "gpt") {
+    if (state.mode === "api" && freeApi && state.apiCfg) {
+      const p = freeApi.getProvider(state.apiCfg.providerId);
+      const mid = freeApi.getSelectedModel(state.apiCfg, p.id) || "не выбрана";
+      if (!state.internetEnabled) {
+        composerHint.textContent = "Офлайн-режим · включите «Сеть» для API или перейдите в «Гибрид» / «GPT»";
+      } else {
+        composerHint.textContent = `API: ${p.shortName} · ${mid} · макс. ${state.apiCfg.maxTokens} ток. · /api настройки`;
+      }
+    } else if (state.mode === "gpt") {
       composerHint.textContent =
         `Режим Mini-GPT · до ${state.gptOpts.maxTokens} ток. (скользящее окно ${miniGpt.cfg.max_seq}) · /Learn_how работает`;
     } else if (state.internetEnabled) {
@@ -446,13 +465,21 @@
 
   // ---------- Mode Switch ----------
   function applyMode(m) {
-    state.mode = m === "gpt" ? "gpt" : "hybrid";
+    state.mode = m === "gpt" ? "gpt" : (m === "api" && freeApi ? "api" : "hybrid");
     const isGpt = state.mode === "gpt";
-    modeHybridBtn.classList.toggle("active", !isGpt);
-    modeHybridBtn.setAttribute("aria-selected", String(!isGpt));
+    const isApi = state.mode === "api";
+    const isHyb = state.mode === "hybrid";
+    modeHybridBtn.classList.toggle("active", isHyb);
+    modeHybridBtn.setAttribute("aria-selected", String(isHyb));
     modeGptBtn.classList.toggle("active", isGpt);
     modeGptBtn.setAttribute("aria-selected", String(isGpt));
+    if (modeApiBtn) {
+      modeApiBtn.classList.toggle("active", isApi);
+      modeApiBtn.setAttribute("aria-selected", String(isApi));
+    }
     gptControls.classList.toggle("visible", isGpt);
+    if (apiControls) apiControls.classList.toggle("visible", isApi);
+    if (isApi) syncApiQuickBar();
     updateComposerHint();
     lsSet(STORAGE_KEYS.mode, state.mode);
   }
@@ -628,6 +655,30 @@
         `</div>`
       );
     }
+
+    if (meta.kind === "api") {
+      const u = meta.usage || {};
+      const tokInfo = u.total_tokens
+        ? `токены: <code>${u.prompt_tokens || 0}</code> вх. + <code>${u.completion_tokens || 0}</code> вых. = <code>${u.total_tokens}</code>`
+        : "токены: не переданы сервером";
+      const failoverHtml = meta.usedFailover
+        ? `<div style="margin-top:5px;font-size:11.5px;color:var(--accent)">↪ Авто-резерв: основной провайдер не ответил, использован <strong>${escHtml(meta.providerName)}</strong>.</div>`
+        : "";
+      const errsHtml = Array.isArray(meta.triedErrors) && meta.triedErrors.length
+        ? `<div style="margin-top:5px;font-size:11px;color:var(--text-muted)">Попытки: ${escHtml(meta.triedErrors.join(" | "))}</div>`
+        : "";
+      const thinkHtml = meta.reasoning
+        ? `<div style="margin-top:8px"><div class="xray-title">Рассуждения модели (reasoning / &lt;think&gt;)</div><div class="api-thinking-box">${escHtml(meta.reasoning)}</div></div>`
+        : "";
+      return (
+        `<div class="xray-panel" id="xray_${msgId}">` +
+        `<div style="color:var(--text-secondary)"><strong>${escHtml(meta.providerName || "API")}</strong> · модель: <code>${escHtml(meta.resolvedModel || meta.requestedModel || "")}</code> · ` +
+        `время: <code>${((meta.elapsedMs || 0) / 1000).toFixed(2)} с</code> · ${tokInfo}` +
+        `${meta.aborted ? " · <em>остановлено пользователем</em>" : ""}.</div>` +
+        failoverHtml + errsHtml + thinkHtml +
+        `</div>`
+      );
+    }
     return "";
   }
 
@@ -681,21 +732,33 @@
           ? `Интернет · ${bytesStr} · ${((msg.meta.elapsedMs || 0) / 1000).toFixed(1)} с`
           : `/Learn_how · ${msg.meta.learned}/${msg.meta.total} · ${bytesStr}`;
         badgeHtml = `<button class="xray-toggle" data-xray="${msg.id}"><span class="dot dot-web"></span>${escHtml(lbl)} ▾</button>`;
+      } else if (msg.meta.kind === "api") {
+        const shortM = String(msg.meta.resolvedModel || msg.meta.requestedModel || "").split("/").pop().replace(/:free$/, "");
+        const uTok = msg.meta.usage && msg.meta.usage.completion_tokens ? ` · ${msg.meta.usage.completion_tokens} ток.` : "";
+        const lbl = `${msg.meta.providerName || "API"} · ${shortM.slice(0, 26)}${uTok} · ${((msg.meta.elapsedMs || 0) / 1000).toFixed(1)} с`;
+        badgeHtml = `<button class="xray-toggle" data-xray="${msg.id}"><span class="dot dot-api"></span>${escHtml(lbl)} ▾</button>`;
       }
     }
 
     const isLow = msg.meta && msg.meta.kind === "encoder" && msg.meta.tier === "low";
     const isWebLearn = msg.meta && msg.meta.kind === "web_learn";
+    const isApiOk = msg.meta && msg.meta.kind === "api" && !msg.apiError;
     const webLearnBtnHtml = isLow && msg.sourceQuery && webLearner
       ? `<button class="meta-btn web-hint" data-web-learn-q="${encodeURIComponent(msg.sourceQuery)}">🌐 Изучить в интернете</button>`
       : "";
     const enableNetBtnHtml = msg.retryWithNet
       ? `<button class="meta-btn web-hint" data-enable-net-retry="${encodeURIComponent(msg.retryWithNet)}">🌐 Включить сеть и повторить</button>`
       : "";
+    const openApiBtnHtml = msg.openApiSettings
+      ? `<button class="meta-btn primary-hint" data-open-api-modal="1">⚙ Настроить API</button>`
+      : "";
+    const saveApiBtnHtml = isApiOk && msg.sourceQuery && msg.text && !msg.apiSavedToKb
+      ? `<button class="meta-btn primary-hint" data-save-api="${msg.id}">✦ Запомнить офлайн</button>`
+      : "";
     const saveWebBtnHtml = msg.webDraft && !msg.webDraftSaved
       ? `<button class="meta-btn primary-hint" data-save-web="${msg.id}">✦ Запомнить в нейросеть</button>`
       : "";
-    const teachBtnHtml = msg.sourceQuery && !isWebLearn
+    const teachBtnHtml = msg.sourceQuery && !isWebLearn && !isApiOk && !msg.openApiSettings
       ? `<button class="meta-btn${isLow ? " primary-hint" : ""}" data-teach-q="${encodeURIComponent(msg.sourceQuery)}">${isLow ? "✦ Научить вручную" : "Исправить"}</button>`
       : "";
 
@@ -739,7 +802,7 @@
       `<div class="bot-content">` +
       noteHtml +
       `<div class="md-body">${bodyHtml}</div>` +
-      (msg.streaming ? "" : `<div class="msg-meta-row">${badgeHtml}${enableNetBtnHtml}${webLearnBtnHtml}${saveWebBtnHtml}${copyBtnHtml}${teachBtnHtml}</div>`) +
+      (msg.streaming ? "" : `<div class="msg-meta-row">${badgeHtml}${enableNetBtnHtml}${openApiBtnHtml}${webLearnBtnHtml}${saveWebBtnHtml}${saveApiBtnHtml}${copyBtnHtml}${teachBtnHtml}</div>`) +
       (msg.streaming ? "" : buildXrayHtml(msg.meta, msg.id)) +
       (msg.streaming ? "" : relatedHtml) +
       `</div></div>`;
@@ -800,6 +863,35 @@
       const cmdText = decodeURIComponent(retryNetBtn.dataset.enableNetRetry);
       applyInternet(true);
       sendMessage(cmdText);
+      return;
+    }
+    const openApiModalBtn = ev.target.closest("[data-open-api-modal]");
+    if (openApiModalBtn && freeApi) {
+      openApiModal();
+      return;
+    }
+    const saveApiBtn = ev.target.closest("[data-save-api]");
+    if (saveApiBtn) {
+      const msgId = saveApiBtn.dataset.saveApi;
+      const chat = ensureActiveChat();
+      const msg = chat.messages.find((m) => m.id === msgId);
+      if (msg && msg.sourceQuery && msg.text && !msg.apiSavedToKb) {
+        const provLabel = (msg.meta && msg.meta.providerName) || "API";
+        const saved = addCustomKnowledge([msg.sourceQuery], msg.text, {
+          title: msg.sourceQuery.slice(0, 64),
+          topicLabel: `API · ${provLabel}`,
+          learnedFromWeb: true,
+          steps: 28,
+        });
+        msg.apiSavedToKb = true;
+        saveApiBtn.remove();
+        saveChats();
+        renderChatList();
+        const lossTxt = saved.usedNeural && saved.losses && saved.losses.length
+          ? ` (loss ${saved.losses[0]} → ${saved.losses[saved.losses.length - 1]})`
+          : "";
+        showToast("Сохранено в офлайн-нейросеть!" + lossTxt);
+      }
       return;
     }
     const saveWebBtn = ev.target.closest("[data-save-web]");
@@ -908,6 +1000,16 @@
       return;
     }
 
+    // Quick slash command to open Free External LLM API picker / settings
+    if (/^\/(?:api|апи|models|модели)(?:\s|$)/i.test(text) && freeApi) {
+      if (rawText === undefined) {
+        inputBox.value = "";
+        autoResizeInput();
+      }
+      openApiModal();
+      return;
+    }
+
     const chat = ensureActiveChat();
     if (chat.messages.length === 0) {
       chat.title = text.length > 36 ? text.slice(0, 35) + "…" : text;
@@ -937,6 +1039,154 @@
     const webCmd = webLearner ? webLearner.parseLearnCommand(text) : null;
     if (webCmd) {
       await handleWebLearnCommand(webCmd, text, chat, botMsgId);
+      return;
+    }
+
+    // --- Mode: External Free LLM API (OpenAI-compatible) ---
+    if (state.mode === "api" && freeApi) {
+      if (!state.internetEnabled) {
+        const botMsg = {
+          id: botMsgId,
+          role: "bot",
+          text: "Офлайн-режим: доступ в интернет отключён.\n\nВключите **«Сеть»** для отправки запроса в облачную API-модель или переключитесь на локальный режим **«Гибрид»** / **«GPT»**.",
+          retryWithNet: text,
+          apiError: true,
+          meta: null,
+        };
+        chat.messages.push(botMsg);
+        chatContainer.appendChild(createMessageEl(botMsg));
+        saveChats();
+        scrollToBottom();
+        return;
+      }
+
+      const cfg = state.apiCfg || freeApi.loadConfig();
+      const prov = freeApi.getProvider(cfg.providerId);
+      const selModel = freeApi.getSelectedModel(cfg, prov.id);
+      const key = freeApi.getApiKey(prov.id);
+
+      if (prov.requiresKey && !key) {
+        const botMsg = {
+          id: botMsgId,
+          role: "bot",
+          text:
+            `Для **${prov.name}** нужен бесплатный API-ключ *(без банковской карты)*.\n\n` +
+            `- Получить ключ: \`${prov.keyUrl}\`\n` +
+            `- Ключ сохраняется **только локально** на вашем устройстве.\n` +
+            `- Или выберите безключевой провайдер (**Kilo Gateway**, **OVHcloud AI**, **LLM7.io**, **Pollinations**).`,
+          openApiSettings: true,
+          apiError: true,
+          meta: null,
+        };
+        chat.messages.push(botMsg);
+        chatContainer.appendChild(createMessageEl(botMsg));
+        saveChats();
+        scrollToBottom();
+        return;
+      }
+
+      state.generating = true;
+      state.abortCtrl = { aborted: false };
+      syncSendBtn();
+
+      const botMsg = {
+        id: botMsgId,
+        role: "bot",
+        text: `*(Запрос к ${prov.shortName} · \`${selModel || "…"}\`…)*`,
+        sourceQuery: text,
+        streaming: true,
+        meta: null,
+      };
+      chat.messages.push(botMsg);
+      const el = createMessageEl(botMsg);
+      chatContainer.appendChild(el);
+      scrollToBottom();
+
+      const payloadMsgs = freeApi.buildChatMessages(chat.messages, text, cfg);
+      let liveRenderedAt = 0;
+      let partialText = "";
+      let res = null;
+
+      try {
+        res = await freeApi.chatComplete(payloadMsgs, {
+          cfg,
+          abortCtrl: state.abortCtrl,
+          onStatus: (statusLine) => {
+            const body = el.querySelector(".md-body");
+            if (body && !partialText) {
+              body.innerHTML = `<p><em>${escHtml(statusLine)}</em><span class="cursor-blink"></span></p>`;
+            }
+          },
+          onDelta: (soFar) => {
+            partialText = soFar;
+            const now = Date.now();
+            if (now - liveRenderedAt < 65) return;
+            liveRenderedAt = now;
+            botMsg.text = soFar;
+            const body = el.querySelector(".md-body");
+            if (body) {
+              body.innerHTML = `${renderMarkdown(soFar)}<span class="cursor-blink"></span>`;
+            }
+            const distFromBottom = chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight;
+            if (distFromBottom < 160) scrollToBottom();
+          },
+        });
+      } catch (err) {
+        if (err && err.message === "ABORTED") {
+          res = {
+            ok: true,
+            text: partialText || "*(Запрос остановлен пользователем.)*",
+            reasoning: "",
+            providerId: prov.id,
+            providerName: prov.shortName,
+            requestedModel: selModel,
+            resolvedModel: selModel,
+            usage: null,
+            elapsedMs: 0,
+            aborted: true,
+            usedFailover: false,
+            triedErrors: [],
+          };
+        } else {
+          res = { ok: false, error: String((err && err.message) || err || "Ошибка сети"), triedErrors: [] };
+        }
+      }
+
+      botMsg.streaming = false;
+      if (res && res.ok) {
+        botMsg.text = res.text;
+        botMsg.meta = {
+          kind: "api",
+          providerId: res.providerId,
+          providerName: res.providerName,
+          requestedModel: res.requestedModel,
+          resolvedModel: res.resolvedModel,
+          usage: res.usage,
+          elapsedMs: res.elapsedMs,
+          reasoning: res.reasoning || "",
+          aborted: Boolean(res.aborted),
+          usedFailover: Boolean(res.usedFailover),
+          triedErrors: res.triedErrors || [],
+        };
+      } else {
+        const errList = (res && Array.isArray(res.triedErrors) && res.triedErrors.length > 1)
+          ? "\n\n**Попытки:**\n" + res.triedErrors.map((e) => `- ${e}`).join("\n")
+          : "";
+        botMsg.text =
+          `Не удалось получить ответ от **${prov.name}** (\`${selModel}\`):\n\n` +
+          `> ${(res && res.error) || "Нет ответа от сервера"}${errList}\n\n` +
+          `Попробуйте сменить модель/провайдера в панели ниже, нажать **↻** для обновления списка моделей или проверить ключ в **⚙**.`;
+        botMsg.apiError = true;
+        botMsg.openApiSettings = true;
+        botMsg.meta = null;
+      }
+
+      el.replaceWith(createMessageEl(botMsg));
+      state.generating = false;
+      state.abortCtrl = null;
+      syncSendBtn();
+      saveChats();
+      scrollToBottom();
       return;
     }
 
@@ -1746,6 +1996,7 @@
 
   modeHybridBtn.addEventListener("click", () => applyMode("hybrid"));
   modeGptBtn.addEventListener("click", () => applyMode("gpt"));
+  if (modeApiBtn) modeApiBtn.addEventListener("click", () => applyMode("api"));
   if (btnNetToggle) {
     btnNetToggle.addEventListener("click", () => {
       applyInternet(!state.internetEnabled);
@@ -1838,6 +2089,11 @@
   document.getElementById("promptGrid").addEventListener("click", (ev) => {
     const chip = ev.target.closest(".prompt-chip");
     if (!chip) return;
+    if (chip.dataset.switchApi && freeApi) {
+      applyMode("api");
+      openApiModal();
+      return;
+    }
     if (chip.dataset.prefill) {
       inputBox.value = chip.dataset.prefill;
       autoResizeInput();
@@ -2083,7 +2339,7 @@
           const q = btn.dataset.autoAsk;
           modal.classList.remove("open");
           stopAutoCountdown();
-          if (state.mode === "gpt") applyMode("hybrid");
+          if (state.mode !== "hybrid") applyMode("hybrid");
           sendMessage(q);
         });
       });
@@ -2237,6 +2493,375 @@
       openAutoLearnModal("status");
     });
   }
+
+  // ---------- External Free LLM API Switcher & Modal UI (v2.2) ----------
+  function buildProviderOptionsHtml(selectedId) {
+    if (!freeApi) return "";
+    const keyless = freeApi.PROVIDERS.filter((p) => p.group === "keyless");
+    const freeKey = freeApi.PROVIDERS.filter((p) => p.group === "free_key");
+    const custom = freeApi.PROVIDERS.filter((p) => p.group === "custom");
+    const renderOpt = (p) => {
+      const hasKey = Boolean(freeApi.getApiKey(p.id));
+      const mark = p.group === "keyless" ? " (без ключа)" : (hasKey ? " ✓" : " (ключ)");
+      const sel = p.id === selectedId ? " selected" : "";
+      return `<option value="${escHtml(p.id)}"${sel}>${escHtml(p.name)}${p.group === "custom" ? "" : mark}</option>`;
+    };
+    return (
+      `<optgroup label="Без ключа (работают сразу)">${keyless.map(renderOpt).join("")}</optgroup>` +
+      `<optgroup label="Бесплатный ключ (без карты)">${freeKey.map(renderOpt).join("")}</optgroup>` +
+      `<optgroup label="Другой сервер">${custom.map(renderOpt).join("")}</optgroup>`
+    );
+  }
+
+  function syncApiQuickBar() {
+    if (!freeApi) return;
+    if (!state.apiCfg) state.apiCfg = freeApi.loadConfig();
+    const cfg = state.apiCfg;
+    const prov = freeApi.getProvider(cfg.providerId);
+    const key = freeApi.getApiKey(prov.id);
+    const selModel = freeApi.getSelectedModel(cfg, prov.id);
+
+    if (apiSideBadge) apiSideBadge.textContent = prov.shortName;
+
+    if (apiProviderQuick) {
+      apiProviderQuick.innerHTML = buildProviderOptionsHtml(prov.id);
+    }
+
+    if (apiModelQuick) {
+      if (prov.id === "custom") {
+        apiModelQuick.innerHTML = `<option value="${escHtml(selModel)}">${escHtml(selModel || "Укажите модель в ⚙")}</option>`;
+      } else {
+        const models = freeApi.getModelsForProvider(prov.id);
+        const hasSel = models.some((m) => m.id === selModel);
+        const list = hasSel || !selModel ? models : [{ id: selModel, label: selModel + " (своя)" }, ...models];
+        apiModelQuick.innerHTML = list
+          .map((m) => `<option value="${escHtml(m.id)}"${m.id === selModel ? " selected" : ""}>${escHtml(m.label)}</option>`)
+          .join("");
+      }
+    }
+
+    if (apiKeyStatusPill) {
+      if (prov.id === "custom") {
+        const okUrl = freeApi.validateHttpsUrl(cfg.customBaseUrl) && Boolean(cfg.customModel);
+        apiKeyStatusPill.className = "api-key-pill " + (okUrl ? "ok" : "warn");
+        apiKeyStatusPill.textContent = okUrl ? "✓ Свой API готов" : "⚠ Задайте URL в ⚙";
+      } else if (!prov.requiresKey) {
+        apiKeyStatusPill.className = "api-key-pill ok";
+        apiKeyStatusPill.textContent = key ? "✓ Ключ задан" : "✓ Без ключа";
+      } else if (key) {
+        apiKeyStatusPill.className = "api-key-pill ok";
+        apiKeyStatusPill.textContent = "✓ Ключ задан";
+      } else {
+        apiKeyStatusPill.className = "api-key-pill warn";
+        apiKeyStatusPill.textContent = "⚠ Вставить ключ";
+      }
+    }
+
+    if (apiLimitQuick) {
+      apiLimitQuick.textContent = prov.limitNote || "";
+      apiLimitQuick.title = prov.limitNote || "";
+    }
+  }
+
+  async function triggerApiModelsRefresh(providerId, spinEl, statusEl) {
+    if (!freeApi) return;
+    if (!state.internetEnabled) {
+      showToast("Включите «Сеть» для загрузки каталога моделей");
+      return;
+    }
+    if (spinEl) spinEl.classList.add("spinning");
+    if (statusEl) {
+      statusEl.className = "api-test-status visible";
+      statusEl.textContent = "Загружаю актуальный список /models…";
+    }
+    const res = await freeApi.refreshModels(providerId, state.apiCfg);
+    if (spinEl) spinEl.classList.remove("spinning");
+    if (res.ok) {
+      syncApiQuickBar();
+      if (statusEl) {
+        statusEl.className = "api-test-status visible ok";
+        statusEl.textContent = `✓ Загружено бесплатных моделей: ${res.count}`;
+      }
+      showToast(`Обновлено моделей: ${res.count}`);
+      const modal = document.getElementById("apiModal");
+      if (modal && modal.classList.contains("open")) renderApiModalBody(providerId, `✓ Загружено моделей с сервера: ${res.count}`, true);
+    } else {
+      if (statusEl) {
+        statusEl.className = "api-test-status visible err";
+        statusEl.textContent = `✗ ${res.error}`;
+      }
+      showToast(res.error);
+    }
+  }
+
+  function renderApiModalBody(focusProviderId, flashMsg, flashOk) {
+    const body = document.getElementById("apiModalBody");
+    if (!body || !freeApi) return;
+    const cfg = state.apiCfg || freeApi.loadConfig();
+    if (focusProviderId && freeApi.PROVIDERS.some((p) => p.id === focusProviderId)) {
+      cfg.providerId = focusProviderId;
+      freeApi.saveConfig(cfg);
+      syncApiQuickBar();
+    }
+    const prov = freeApi.getProvider(cfg.providerId);
+    const savedKey = freeApi.getApiKey(prov.id);
+    const selModel = freeApi.getSelectedModel(cfg, prov.id);
+    const models = freeApi.getModelsForProvider(prov.id);
+    const hasInList = models.some((m) => m.id === selModel);
+    const allModels = hasInList || !selModel ? models : [{ id: selModel, label: selModel + " (свой ID)" }, ...models];
+
+    const rosterHtml = freeApi.PROVIDERS.map((p) => {
+      const hk = Boolean(freeApi.getApiKey(p.id));
+      const tagCls = p.group === "keyless" ? "free-nokey" : (hk ? "has-key" : "");
+      const tagTxt = p.group === "keyless"
+        ? (hk ? "без ключа · ключ ✓" : "без ключа · сразу")
+        : (p.group === "custom" ? "свой HTTPS URL" : (hk ? "ключ сохранён ✓" : "беспл. ключ (без карты)"));
+      const active = p.id === prov.id ? " active" : "";
+      return (
+        `<button type="button" class="api-roster-chip${active}" data-pick-prov="${escHtml(p.id)}">` +
+        `<strong>${escHtml(p.name)}</strong>` +
+        `<span class="api-roster-tag ${tagCls}">${escHtml(tagTxt)}</span>` +
+        `</button>`
+      );
+    }).join("");
+
+    const endpointPreview = prov.id === "custom"
+      ? (cfg.customBaseUrl || "https://…/v1/chat/completions")
+      : (prov.authMode === "pollinations" && savedKey ? prov.keyedBaseUrl + prov.chatPath : prov.baseUrl + prov.chatPath);
+
+    const keySectionHtml =
+      `<div class="field">` +
+      `<label for="apiKeyInput">${prov.requiresKey ? "API-ключ (бесплатный, без карты)" : "API-ключ (необязательно)"}</label>` +
+      `<div class="api-key-row">` +
+      `<input id="apiKeyInput" type="password" value="${escHtml(savedKey)}" placeholder="${escHtml(prov.keyPlaceholder || "оставьте пустым для работы без ключа")}" autocomplete="off" spellcheck="false">` +
+      `<button type="button" id="btnApiToggleKey" class="btn-secondary" title="Показать/скрыть ключ">👁</button>` +
+      (savedKey ? `<button type="button" id="btnApiClearKey" class="btn-secondary" title="Удалить ключ">✕</button>` : "") +
+      `</div>` +
+      `<small>Хранится <strong>только локально</strong> на этом устройстве (localStorage).` +
+      (prov.keyUrl
+        ? ` Получить: <button type="button" class="ext-link" data-copy-api-url="${encodeURIComponent(prov.keyUrl)}">${escHtml(prov.keyUrl.replace(/^https:\/\//, ""))} ↗</button>`
+        : "") +
+      `</small></div>`;
+
+    const modelSectionHtml = prov.id === "custom"
+      ? `<div class="api-grid-2">` +
+        `<div class="field"><label for="apiCustomUrl">HTTPS Base URL</label>` +
+        `<input id="apiCustomUrl" type="url" value="${escHtml(cfg.customBaseUrl || "")}" placeholder="https://api.example.com/v1"></div>` +
+        `<div class="field"><label for="apiCustomModel">ID модели</label>` +
+        `<input id="apiCustomModel" type="text" value="${escHtml(cfg.customModel || "")}" placeholder="deepseek-chat / llama3.3"></div>` +
+        `</div>`
+      : `<div class="field">` +
+        `<label for="apiModelModalSel">Модель (${allModels.length} шт.)</label>` +
+        `<div class="api-key-row">` +
+        `<select id="apiModelModalSel" class="auto-select" style="flex:1">` +
+        allModels.map((m) => `<option value="${escHtml(m.id)}"${m.id === selModel ? " selected" : ""}>${escHtml(m.label)}</option>`).join("") +
+        `</select>` +
+        `<button type="button" id="btnApiRefreshModal" class="btn-secondary" title="Загрузить свежий каталог GET /models">↻ Обновить</button>` +
+        `</div></div>` +
+        `<div class="field">` +
+        `<label for="apiModelOverride">Или введите ID модели вручную (если вышла новая)</label>` +
+        `<input id="apiModelOverride" type="text" value="" placeholder="${escHtml(selModel)}">` +
+        `</div>`;
+
+    const flashCls = flashMsg ? ` visible ${flashOk ? "ok" : "err"}` : "";
+
+    body.innerHTML =
+      `<div><div class="xray-title" style="margin-bottom:6px">Выберите провайдера (10 вариантов · проверено на декабрь 2026)</div>` +
+      `<div id="apiRosterGrid" class="api-roster-grid">${rosterHtml}</div></div>` +
+
+      `<div class="api-provider-banner">` +
+      `<strong>${escHtml(prov.name)}</strong>` +
+      `<div class="api-provider-limit">${escHtml(prov.limitNote)}</div>` +
+      `<div style="font-family:var(--font-mono);font-size:11px;color:var(--text-secondary);word-break:break-all">${escHtml(endpointPreview)}</div>` +
+      `<div class="api-provider-privacy">ℹ ${escHtml(prov.privacyNote)}</div>` +
+      `</div>` +
+
+      modelSectionHtml +
+      keySectionHtml +
+
+      `<div class="api-grid-3">` +
+      `<div class="field"><label for="apiTemp">Temperature</label>` +
+      `<input id="apiTemp" type="number" min="0" max="2" step="0.05" value="${cfg.temperature}"></div>` +
+      `<div class="field"><label for="apiMaxTok">Макс. токенов</label>` +
+      `<input id="apiMaxTok" type="number" min="64" max="10000" step="64" value="${cfg.maxTokens}"></div>` +
+      `<div class="field"><label for="apiHist">Память (сообщ.)</label>` +
+      `<input id="apiHist" type="number" min="0" max="30" step="1" value="${cfg.historyTurns}"></div>` +
+      `</div>` +
+
+      `<div class="auto-checks">` +
+      `<label><input type="checkbox" id="chkApiStream" ${cfg.stream ? "checked" : ""}> Потоковый вывод (SSE streaming, с авто-фоллбэком на JSON)</label>` +
+      `<label><input type="checkbox" id="chkApiFailover" ${cfg.autoFailoverKeyless ? "checked" : ""}> Авто-резерв между безключевыми API (если один вернул 429/503)</label>` +
+      `</div>` +
+
+      `<div class="field">` +
+      `<label for="apiSysPrompt">Системный промпт</label>` +
+      `<textarea id="apiSysPrompt" rows="2">${escHtml(cfg.systemPrompt || freeApi.DEFAULT_SYSTEM_PROMPT)}</textarea>` +
+      `</div>` +
+
+      `<div class="btn-row">` +
+      `<button type="button" id="btnApiSaveAndUse" class="btn-primary">Сохранить и включить API</button>` +
+      `<button type="button" id="btnApiTest" class="btn-secondary">⚡ Проверить подключение</button>` +
+      `<button type="button" id="btnApiUseLocal" class="btn-secondary">Назад в локальный режим</button>` +
+      `</div>` +
+      `<div id="apiTestStatus" class="api-test-status${flashCls}">${escHtml(flashMsg || "")}</div>` +
+      `<div class="auto-note">⚠ <strong>Приватность:</strong> бесплатные внешние API-шлюзы (Kilo, LLM7, OpenRouter :free, Gemini Free) могут логировать промпты и использовать их для дообучения. Для конфиденциальных текстов используйте локальные офлайн-режимы <strong>«Гибрид»</strong> и <strong>«GPT»</strong>.</div>`;
+
+    const persistFromForm = () => {
+      const keyVal = (document.getElementById("apiKeyInput").value || "").trim();
+      freeApi.setApiKey(prov.id, keyVal);
+      if (prov.id === "custom") {
+        cfg.customBaseUrl = (document.getElementById("apiCustomUrl").value || "").trim();
+        cfg.customModel = (document.getElementById("apiCustomModel").value || "").trim();
+      } else {
+        const override = (document.getElementById("apiModelOverride").value || "").trim();
+        const picked = document.getElementById("apiModelModalSel").value;
+        cfg.modelByProvider[prov.id] = override || picked;
+      }
+      const t = Number(document.getElementById("apiTemp").value);
+      cfg.temperature = Number.isFinite(t) ? Math.max(0, Math.min(2, t)) : 0.7;
+      cfg.maxTokens = Math.max(64, Math.min(10000, Math.round(Number(document.getElementById("apiMaxTok").value) || 2048)));
+      cfg.historyTurns = Math.max(0, Math.min(30, Math.round(Number(document.getElementById("apiHist").value) || 12)));
+      cfg.stream = document.getElementById("chkApiStream").checked;
+      cfg.autoFailoverKeyless = document.getElementById("chkApiFailover").checked;
+      cfg.systemPrompt = (document.getElementById("apiSysPrompt").value || "").trim() || freeApi.DEFAULT_SYSTEM_PROMPT;
+      state.apiCfg = cfg;
+      freeApi.saveConfig(cfg);
+      syncApiQuickBar();
+      updateComposerHint();
+    };
+
+    document.getElementById("apiRosterGrid").addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-pick-prov]");
+      if (!btn) return;
+      persistFromForm();
+      renderApiModalBody(btn.dataset.pickProv);
+    });
+
+    const copyLinkBtn = body.querySelector("[data-copy-api-url]");
+    if (copyLinkBtn) {
+      copyLinkBtn.addEventListener("click", () => {
+        copyText(decodeURIComponent(copyLinkBtn.dataset.copyApiUrl));
+        showToast("Ссылка на получение ключа скопирована");
+      });
+    }
+
+    const btnToggleKey = document.getElementById("btnApiToggleKey");
+    if (btnToggleKey) {
+      btnToggleKey.addEventListener("click", () => {
+        const inp = document.getElementById("apiKeyInput");
+        if (inp) inp.type = inp.type === "password" ? "text" : "password";
+      });
+    }
+
+    const btnClearKey = document.getElementById("btnApiClearKey");
+    if (btnClearKey) {
+      btnClearKey.addEventListener("click", () => {
+        freeApi.setApiKey(prov.id, "");
+        renderApiModalBody(prov.id, "Ключ удалён с устройства.", true);
+      });
+    }
+
+    const btnRefresh = document.getElementById("btnApiRefreshModal");
+    if (btnRefresh) {
+      btnRefresh.addEventListener("click", () => {
+        persistFromForm();
+        triggerApiModelsRefresh(prov.id, null, document.getElementById("apiTestStatus"));
+      });
+    }
+
+    document.getElementById("btnApiSaveAndUse").addEventListener("click", () => {
+      persistFromForm();
+      applyMode("api");
+      if (!state.internetEnabled) applyInternet(true);
+      const modal = document.getElementById("apiModal");
+      if (modal) modal.classList.remove("open");
+      showToast(`Активен API: ${prov.shortName} · ${freeApi.getSelectedModel(cfg, prov.id)}`);
+    });
+
+    document.getElementById("btnApiUseLocal").addEventListener("click", () => {
+      persistFromForm();
+      applyMode("hybrid");
+      const modal = document.getElementById("apiModal");
+      if (modal) modal.classList.remove("open");
+      showToast("Переключено в локальный режим «Гибрид»");
+    });
+
+    document.getElementById("btnApiTest").addEventListener("click", async () => {
+      persistFromForm();
+      const st = document.getElementById("apiTestStatus");
+      if (!state.internetEnabled) {
+        st.className = "api-test-status visible err";
+        st.textContent = "✗ Сначала включите «Сеть» в верхней панели.";
+        return;
+      }
+      st.className = "api-test-status visible";
+      st.textContent = `Проверяю ${prov.shortName} (${freeApi.getSelectedModel(cfg, prov.id) || "…"})…`;
+      const testCfg = Object.assign({}, state.apiCfg, {
+        maxTokens: 64,
+        stream: false,
+        autoFailoverKeyless: false,
+      });
+      const res = await freeApi.chatComplete(
+        [{ role: "user", content: "Ответь одним словом: Привет" }],
+        { cfg: testCfg }
+      );
+      if (res.ok) {
+        st.className = "api-test-status visible ok";
+        st.textContent = `✓ Работает! (${(res.elapsedMs / 1000).toFixed(2)} с · ${res.resolvedModel}): «${res.text.slice(0, 90)}»`;
+      } else {
+        st.className = "api-test-status visible err";
+        st.textContent = `✗ ${res.error}`;
+      }
+    });
+  }
+
+  function openApiModal(providerId) {
+    if (!freeApi) {
+      showToast("Модуль API недоступен");
+      return;
+    }
+    renderApiModalBody(providerId || null);
+    const modal = document.getElementById("apiModal");
+    if (modal) modal.classList.add("open");
+  }
+
+  if (apiProviderQuick && freeApi) {
+    apiProviderQuick.addEventListener("change", () => {
+      state.apiCfg.providerId = apiProviderQuick.value;
+      freeApi.saveConfig(state.apiCfg);
+      syncApiQuickBar();
+      updateComposerHint();
+    });
+  }
+  if (apiModelQuick && freeApi) {
+    apiModelQuick.addEventListener("change", () => {
+      const pid = state.apiCfg.providerId;
+      if (pid !== "custom") {
+        state.apiCfg.modelByProvider[pid] = apiModelQuick.value;
+        freeApi.saveConfig(state.apiCfg);
+        updateComposerHint();
+      }
+    });
+  }
+  if (btnApiRefreshQuick && freeApi) {
+    btnApiRefreshQuick.addEventListener("click", () => {
+      triggerApiModelsRefresh(state.apiCfg.providerId, btnApiRefreshQuick, null);
+    });
+  }
+  if (btnApiSettingsQuick && freeApi) {
+    btnApiSettingsQuick.addEventListener("click", () => openApiModal());
+  }
+  if (apiKeyStatusPill && freeApi) {
+    apiKeyStatusPill.addEventListener("click", () => openApiModal());
+  }
+  const btnOpenApiModal = document.getElementById("btnOpenApiModal");
+  if (btnOpenApiModal && freeApi) {
+    btnOpenApiModal.addEventListener("click", () => {
+      if (isMobile()) closeSidebar();
+      openApiModal();
+    });
+  }
+  syncApiQuickBar();
 
   // Boot
   applyTheme(state.theme);

@@ -1,6 +1,6 @@
-# illsuion gpt (v2.1.0) — Локальный ИИ для Android (User + Admin APK)
+# illsuion gpt (v2.2.0) — Локальный ИИ + Бесплатные LLM API для Android (User + Admin APK)
 
-Две нейросети (**1,33M параметров**, квантование Int8, обучены с нуля в Python + NumPy), работающие прямо на телефоне, **фоновое автономное самообучение из интернета**, **общая облачная база знаний на GitHub** (`db/knowledge_base.json`), **до 10 000 токенов на сообщение** в Mini-GPT и команда `/Learn_how`.
+Две локальные нейросети (**1,33M параметров**, квантование Int8, обучены с нуля в Python + NumPy) **+ выбор бесплатных внешних LLM API (без ключа и с бесплатным ключом без карты)**, **фоновое автономное самообучение из интернета**, **общая облачная база знаний на GitHub** (`db/knowledge_base.json`), **до 10 000 токенов на сообщение** и команда `/Learn_how`.
 
 ---
 
@@ -15,7 +15,23 @@
 
 ---
 
-## Возможности v2.1.0
+## Возможности v2.2.0
+
+- **⚡ Выбор бесплатных внешних LLM API (режим `API` / команда `/api`, `js/free_apis.js`):**
+  - **Без регистрации и без ключа (работают сразу из коробки):**
+    - **Kilo Gateway** (`api.kilo.ai/api/gateway`, ~200 запр./час на IP): `kilo-auto/free`, `openrouter/free`, Nemotron 3 Ultra 550B / 3.5 Lightning / 3.5 Super VL, ERNIE 5.5 Flash, Cohere North Mini Code, Particle-1, LFM3 1.7B.
+    - **OVHcloud AI (ЕС)** (`oai.endpoints.kepler.ai.cloud.ovh.net/v1`, 2 RPM на IP): `Qwen3.8-27B`, `Qwen3.5-397B-A17B`, `gpt-oss-120b`, `gpt-oss-20b`, `Meta-Llama-3_3-70B-Instruct`, `Qwen3.5-9B`.
+    - **LLM7.io** (`api.llm7.io/v1`): `gpt-oss`, `gpt-oss:20b`, `gemma4:31b`, `codestral-latest`, `minimax-m2.7`, `default`, `fast`.
+    - **Pollinations.AI** (`text.pollinations.ai/openai` без ключа, ~100 отв./день; с личным ключом `sk_` автоматически переходит на `gen.pollinations.ai/v1`).
+  - **Официальные бесплатные тарифы (бесплатный ключ без карты — хранится только в `localStorage` телефона):**
+    - **Groq** (`console.groq.com/keys`, 30 RPM / 1 000 RPD): `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`.
+    - **Google Gemini** (`aistudio.google.com/apikey`, контекст 1M): `gemini-3.8-flash`, `gemini-4-hydrogen`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`, `gemma-4-31b-it`.
+    - **OpenRouter `:free`** (`openrouter.ai/keys`, 20 RPM / 50 RPD): `openrouter/free`, Gemma 4 31B/26B, Nemotron 3/3.5, ERNIE 5.5 Flash, Flint 1.1, Particle-1.
+    - **NVIDIA NIM** (`build.nvidia.com`, ~40 RPM): DeepSeek V4.1 Flash, Nemotron 3 Ultra / 3.5, GLM 5.3 Flash, Kimi K3.1 Pro, MiniMax M3.1 Flash, Gemma 4 31B.
+    - **SambaNova Cloud** (`cloud.sambanova.ai`, RDU): `DeepSeek-V3.1`, `gpt-oss-120b`, `Meta-Llama-3.3-70B-Instruct`, `DeepSeek-V3.2`, `gemma-4-31B-it`.
+  - **Свой OpenAI-совместимый HTTPS API** (`custom`): любой сервер (DeepSeek, Together, Cerebras, Ollama/VPS).
+  - Поддержка **SSE-стриминга** с кнопкой «Стоп» (`■`) и авто-фоллбэком на JSON, **живого обновления каталога `GET /models` (`↻`)**, ручного ввода ID модели, **авто-резерва между безключевыми провайдерами** при `429/503`, сворачивания `<think>` / `reasoning_content` в X-Ray и кнопки **«✦ Запомнить офлайн»** для дообучения локальной нейросети на ответе облачной модели!
+  - *Безопасность:* ни один API-ключ не зашит в APK или репозиторий. При необходимости полной приватности или без сети переключайтесь на **«Гибрид»** или **«GPT»**.
 
 - **Фоновое авто-обучение (`Авто-обучение` / `/auto`):**
   - Пока приложение открыто и включена «Сеть», нейросеть сама по расписанию (по умолчанию каждые **45 с**, настраивается: `15 с / 45 с / 2 мин / 5 мин`) ищет и читает материалы по HTTPS, дообучается **28 шагами Adam на `ℝ⁹⁶`** и сохраняет знания офлайн.

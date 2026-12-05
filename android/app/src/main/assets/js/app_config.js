@@ -6,7 +6,7 @@ window.__ILLSUION_CONFIG__ = {
   appName: "illsuion gpt",
   edition: "user",
   isAdmin: false,
-  version: "2.1.0",
+  version: "2.2.0",
   defaultRepo: "tndndnp-sudo/arenaaiai",
   defaultBranch: "arena/18f50696-arenaaiai",
   defaultDbPath: "db/knowledge_base.json",

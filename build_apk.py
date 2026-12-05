@@ -38,8 +38,8 @@ ANDROID_ASSETS = ROOT / "android" / "app" / "src" / "main" / "assets"
 ANDROID_ADMIN_ASSETS = ROOT / "android" / "app" / "src" / "admin" / "assets"
 CACHE_DIR = ROOT / ".cache"
 
-VERSION_CODE = 4
-VERSION_NAME = "2.1.0"
+VERSION_CODE = 5
+VERSION_NAME = "2.2.0"
 MIN_SDK = 24       # Android 7.0+
 TARGET_SDK = 34    # Android 14 (avoids forced API 35 edge-to-edge overlap)
 COMPILE_SDK = 34
@@ -1436,7 +1436,7 @@ def build_edition(ed: dict, key, cert) -> Path:
 
 
 def main():
-    print("=== Building illsuion gpt v2.1.0 Android APKs (User + Admin) ===")
+    print("=== Building illsuion gpt v2.2.0 Android APKs (User + Admin) ===")
     if not (ANDROID_ASSETS / "model" / "model_bundle.js").exists():
         raise FileNotFoundError("Missing model_bundle.js in Android assets. Run train.py first.")
 

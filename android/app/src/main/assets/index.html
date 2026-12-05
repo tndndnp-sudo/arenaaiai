@@ -23,7 +23,7 @@
           </div>
           <div>
             <div class="brand-name">illsuion gpt</div>
-            <div class="brand-sub" id="brandSub">v2.1 · Локально + Сеть</div>
+            <div class="brand-sub" id="brandSub">v2.2 · Локально + API</div>
           </div>
         </div>
         <button id="btnCloseSidebar" class="icon-btn" title="Скрыть меню" aria-label="Скрыть меню">
@@ -53,6 +53,13 @@
           </svg>
           <span>Обновить базу</span>
           <span id="cloudBadge" class="badge">v0</span>
+        </button>
+        <button id="btnOpenApiModal" class="nav-action">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+          </svg>
+          <span>API модели</span>
+          <span id="apiSideBadge" class="badge">Kilo</span>
         </button>
         <button id="btnOpenAutoLearn" class="nav-action">
           <span id="autoSideDot" class="auto-dot" aria-hidden="true"></span>
@@ -93,8 +100,9 @@
           </button>
 
           <div class="mode-switch" role="tablist" aria-label="Режим работы модели">
-            <button id="modeHybrid" class="mode-btn active" role="tab" aria-selected="true" title="Bi-Encoder + локальные инструменты">Гибрид</button>
-            <button id="modeGpt" class="mode-btn" role="tab" aria-selected="false" title="Mini-GPT декодер-трансформер">Mini-GPT</button>
+            <button id="modeHybrid" class="mode-btn active" role="tab" aria-selected="true" title="Bi-Encoder + локальные инструменты (офлайн)">Гибрид</button>
+            <button id="modeGpt" class="mode-btn" role="tab" aria-selected="false" title="Mini-GPT декодер-трансформер (офлайн)">GPT</button>
+            <button id="modeApi" class="mode-btn" role="tab" aria-selected="false" title="Бесплатные внешние LLM API (Kilo, OVH, LLM7, Pollinations, Groq, Gemini, OpenRouter, NVIDIA)">API</button>
           </div>
         </div>
 
@@ -135,10 +143,14 @@
             </svg>
           </div>
           <h1>illsuion gpt</h1>
-          <p>Локальные нейросети на устройстве, общая база с GitHub, <strong>фоновое авто-обучение</strong> и команда <code>/Learn_how</code>.</p>
+          <p>Локальные нейросети на устройстве, <strong>бесплатные LLM API на выбор</strong>, общая база GitHub, фоновое авто-обучение и <code>/Learn_how</code>.</p>
           <div id="cloudNoteBanner" class="cloud-note-banner" style="display:none"></div>
 
           <div class="prompt-grid" id="promptGrid">
+            <button class="prompt-chip prompt-chip-accent" data-switch-api="1">
+              <span class="prompt-chip-tag">⚡ Новое · Бесплатные LLM</span>
+              <span class="prompt-chip-text">Выбрать API модель (без ключа и с ключом)</span>
+            </button>
             <button class="prompt-chip prompt-chip-accent" data-prefill="/Learn_how&#10;&#10;как настроить ssh ключ для git&#10;&#10;что такое Docker">
               <span class="prompt-chip-tag">🌐 Интернет-обучение</span>
               <span class="prompt-chip-text">/Learn_how — изучить из сети</span>
@@ -209,6 +221,20 @@
                 <span>Без стоп-токена (&lt;EOS&gt;)</span>
               </label>
               <button type="button" id="btnResetGpt" class="ctrl-reset">Сброс</button>
+            </div>
+          </div>
+
+          <!-- External Free LLM API Quick Picker (visible in API mode) -->
+          <div id="apiControls" class="api-controls">
+            <div class="api-bar-row">
+              <select id="apiProviderQuick" class="api-select api-select-prov" aria-label="Провайдер API"></select>
+              <select id="apiModelQuick" class="api-select api-select-model" aria-label="Модель API"></select>
+              <button type="button" id="btnApiRefreshQuick" class="api-icon-btn" title="Обновить актуальный список моделей с сервера (/models)" aria-label="Обновить модели">↻</button>
+              <button type="button" id="btnApiSettingsQuick" class="api-icon-btn" title="Настройки API, ключи и параметры" aria-label="Настройки API">⚙</button>
+            </div>
+            <div class="api-bar-meta">
+              <button type="button" id="apiKeyStatusPill" class="api-key-pill ok">✓ Без ключа</button>
+              <span id="apiLimitQuick" class="api-limit-text"></span>
             </div>
           </div>
 
@@ -310,6 +336,21 @@
     </div>
   </div>
 
+  <!-- Free External LLM API Settings Modal -->
+  <div id="apiModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="apiModalTitle">
+    <div class="modal modal-wide">
+      <div class="modal-head">
+        <h2 id="apiModalTitle">⚡ Бесплатные LLM API и модели</h2>
+        <button class="icon-btn modal-close" data-close="apiModal" aria-label="Закрыть">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6L6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div id="apiModalBody" class="modal-body"></div>
+    </div>
+  </div>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <!-- Edition config, Int8 neural weights & engines -->
@@ -320,6 +361,7 @@
   <script src="js/web_learner.js"></script>
   <script src="js/cloud_sync.js"></script>
   <script src="js/auto_learner.js"></script>
+  <script src="js/free_apis.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

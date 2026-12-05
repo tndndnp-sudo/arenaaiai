@@ -23,21 +23,34 @@ jobs:
           echo "ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           ls -la "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools"
 
-      - name: Verify locally built iskra-ai.apk with official apksigner & aapt2
+      - name: Verify locally built iskra-ai.apk with official zipalign, apksigner & aapt2
         if: hashFiles('iskra-ai.apk') != ''
         run: |
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           BUILD_TOOLS=$(ls -d "$SDK"/build-tools/* | sort -V | tail -n 1)
-          "$BUILD_TOOLS/zipalign" -c -v 4 iskra-ai.apk
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs iskra-ai.apk
-          "$BUILD_TOOLS/aapt2" dump badging iskra-ai.apk
+          fail=0
+          for tool in zipalign apksigner aapt2; do
+            out=""
+            if [ "$tool" = "zipalign" ]; then
+              out=$("$BUILD_TOOLS/zipalign" -c 4 iskra-ai.apk 2>&1) || { echo "::error title=zipalign::${out//$'\n'/ | }"; fail=1; }
+            elif [ "$tool" = "apksigner" ]; then
+              out=$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs iskra-ai.apk 2>&1) || { echo "::error title=apksigner::${out//$'\n'/ | }"; fail=1; }
+            else
+              out=$("$BUILD_TOOLS/aapt2" dump badging iskra-ai.apk 2>&1) || { echo "::error title=aapt2::${out//$'\n'/ | }"; fail=1; }
+            fi
+            echo "=== $tool ==="
+            echo "$out"
+          done
+          exit $fail
 
       - name: Set up Gradle
+        if: always()
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
 
       - name: Build & verify APK with Gradle
+        if: always()
         working-directory: android
         run: |
           gradle assembleDebug
@@ -50,6 +63,7 @@ jobs:
           cp "$APK" ../iskra-ai-gradle.apk
 
       - name: Upload APK artifact
+        if: always() && hashFiles('iskra-ai-gradle.apk') != ''
         uses: actions/upload-artifact@v4
         with:
           name: iskra-ai-apk

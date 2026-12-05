@@ -1,0 +1,17 @@
+.venv/
+.cache/
+__pycache__/
+*.py[cod]
+*.pyo
+.DS_Store
+Thumbs.db
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.log
+tmp/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+

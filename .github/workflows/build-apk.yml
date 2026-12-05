@@ -1,0 +1,52 @@
+name: Build Android APK (Official SDK)
+
+on:
+  push:
+    branches: [ main, "arena/**" ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Build & verify APK with Gradle
+        working-directory: android
+        run: |
+          gradle assembleDebug
+          APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          echo "Built: $APK"
+          ls -lh "$APK"
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          cp "$APK" ../iskra-ai-gradle.apk
+
+      - name: Verify locally built iskra-ai.apk with official apksigner & aapt2
+        if: hashFiles('iskra-ai.apk') != ''
+        run: |
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs iskra-ai.apk
+          "$BUILD_TOOLS/aapt2" dump badging iskra-ai.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: iskra-ai-apk
+          path: iskra-ai-gradle.apk
+          retention-days: 30

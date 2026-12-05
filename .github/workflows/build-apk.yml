@@ -18,8 +18,19 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Verify Android SDK (preinstalled on ubuntu-latest)
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          ls -la "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools"
+
+      - name: Verify locally built iskra-ai.apk with official apksigner & aapt2
+        if: hashFiles('iskra-ai.apk') != ''
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BUILD_TOOLS=$(ls -d "$SDK"/build-tools/* | sort -V | tail -n 1)
+          "$BUILD_TOOLS/zipalign" -c -v 4 iskra-ai.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs iskra-ai.apk
+          "$BUILD_TOOLS/aapt2" dump badging iskra-ai.apk
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -33,16 +44,10 @@ jobs:
           APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
           echo "Built: $APK"
           ls -lh "$APK"
-          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BUILD_TOOLS=$(ls -d "$SDK"/build-tools/* | sort -V | tail -n 1)
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
           cp "$APK" ../iskra-ai-gradle.apk
-
-      - name: Verify locally built iskra-ai.apk with official apksigner & aapt2
-        if: hashFiles('iskra-ai.apk') != ''
-        run: |
-          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs iskra-ai.apk
-          "$BUILD_TOOLS/aapt2" dump badging iskra-ai.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

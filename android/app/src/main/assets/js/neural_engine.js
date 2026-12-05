@@ -13,6 +13,265 @@
   const GELU_COEF = 0.044715;
   const NON_WORD_RE = /[^a-zа-я0-9+#]+/g;
 
+  // ---------- v2.5 Distinct Entity Guard, Rebranding & Mini-GPT Coherence ----------
+  const KNOWN_ENTITIES = new Set([
+    // Programming languages (strictly distinct: java != javascript, php != ph, rust != ruby != python!)
+    "python", "rust", "ruby", "php", "java", "javascript", "typescript",
+    "cpp", "csharp", "fsharp", "golang", "kotlin", "swift", "lua", "pascal",
+    "dart", "perl", "scala", "elixir", "erlang", "haskell", "clojure", "zig",
+    "nim", "ocaml", "fortran", "cobol", "matlab", "solidity", "assembly", "vhdl", "verilog",
+    "delphi", "groovy", "julia", "crystal", "vlang", "scratch", "prolog", "lisp", "scheme",
+    "bash", "powershell", "sql", "html", "css", "scss", "sass", "latex", "markdown", "json", "yaml", "xml",
+    // Ecosystems / frameworks / infra / apps
+    "docker", "kubernetes", "linux", "ubuntu", "debian", "arch", "fedora", "windows", "macos", "android", "ios",
+    "git", "github", "gitlab", "nginx", "apache", "systemd", "ssh", "tls", "https", "http", "dns", "tcp", "udp", "vpn",
+    "websocket", "graphql", "grpc", "rest", "oauth", "jwt", "wasm", "webassembly",
+    "postgresql", "mysql", "mariadb", "sqlite", "mongodb", "redis", "clickhouse", "elasticsearch", "kafka", "rabbitmq", "supabase", "firebase",
+    "react", "reactjs", "vue", "vuejs", "svelte", "angular", "nextjs", "nuxt", "astro", "nodejs", "deno", "bun",
+    "express", "fastify", "hono", "nestjs", "vite", "webpack", "tailwind", "tailwindcss", "threejs", "electron", "tauri",
+    "django", "flask", "fastapi", "aiogram", "pydantic", "sqlalchemy", "celery", "pytest",
+    "numpy", "pandas", "polars", "scipy", "pytorch", "tensorflow", "keras", "sklearn", "opencv", "matplotlib",
+    "dotnet", "spring", "laravel", "symfony", "rails", "flutter", "reactnative", "unity", "unreal", "godot",
+    "blender", "photoshop", "figma", "excel", "minecraft", "telegram", "discord", "steam", "openai", "chatgpt", "claude", "gemini", "deepseek", "llama", "qwen",
+    "bitcoin", "ethereum", "blockchain", "crispr", "ph", "dna", "rna", "gpu", "cpu", "ram", "ssd", "hdd",
+  ]);
+
+  const WRAPPER_SKIP = new Set([
+    "ты", "я", "мы", "вы", "он", "она", "оно", "они", "ли", "же", "бы", "вот", "это", "этот", "эта", "эти",
+    "язык", "языки", "языков", "языке", "программирования", "программирование", "код", "кода",
+    "фреймворк", "библиотеку", "библиотека", "пакет", "программу", "программа", "игру", "игра",
+    "сайт", "приложение", "технологию", "технология", "систему", "система", "инструмент",
+    "про", "об", "обо", "о", "в", "во", "на", "для", "от", "до", "из", "по", "с", "со", "к", "у", "за", "и", "или", "а", "но", "как", "что", "такое", "такой", "такая", "такие", "где", "когда", "кто",
+    "знаешь", "знаеш", "умеешь", "можешь", "слышал", "слыхал", "помнишь", "думаешь", "скажешь", "расскажи", "объясни", "покажи", "помоги", "работать", "писать", "кодить",
+    "русский", "английский", "немецкий", "французский", "испанский", "китайский", "японский", "корейский",
+    "хорошо", "плохо", "вообще", "сейчас", "меня", "себя", "тебя", "еще", "ещё", "тоже", "просто", "подробнее", "кратко", "проще",
+    "мне", "нам", "вам", "его", "ее", "её", "их", "ним", "ней", "нем", "нём", "него", "нее",
+    "начать", "начинать", "учить", "выучить", "изучать", "изучить", "выбрать", "лучше", "хуже", "нужен", "нужно", "стоит", "проще", "сложнее", "легче", "быстрее", "популярнее", "перевести",
+  ]);
+
+  function canonicalizeEntityText(str) {
+    let s = String(str || "").toLowerCase().replace(/ё/g, "е");
+    // Preserve symbolic tech names before stripping punctuation
+    s = s
+      .replace(/(^|[^a-zа-я0-9])(?:c|с)\s*\+\+/g, "$1 cpp ")
+      .replace(/(^|[^a-zа-я0-9])(?:c|с)\s*#/g, "$1 csharp ")
+      .replace(/(^|[^a-zа-я0-9])f\s*#/g, "$1 fsharp ")
+      .replace(/(^|[^a-zа-я0-9])\.net(?=$|[^a-zа-я0-9])/g, "$1 dotnet ")
+      .replace(/(^|[^a-zа-я0-9])си\s+плюс\s+плюс(?=$|[^a-zа-я0-9])/g, "$1 cpp ")
+      .replace(/(^|[^a-zа-я0-9])си\s+шарп(?=$|[^a-zа-я0-9])/g, "$1 csharp ")
+      .replace(/\bnode\.?js\b/g, " nodejs ")
+      .replace(/\bnext\.?js\b/g, " nextjs ")
+      .replace(/\bvue\.?js\b/g, " vuejs ")
+      .replace(/\breact\.?js\b/g, " reactjs ")
+      .replace(/\bthree\.?js\b/g, " threejs ")
+      .replace(/\bjava\s+script\b/g, " javascript ")
+      .replace(/\btype\s+script\b/g, " typescript ")
+      .replace(/\bscikit[- ]?learn\b/g, " sklearn ")
+      // Careful: "go" -> "golang" when used as language/standalone token
+      .replace(/(?:язык[аеу]?\s+(?:программирования\s+)?|на\s+|что\s+такое\s+|знаешь(?:\s+ли\s+ты)?\s+(?:язык\s+)?|сравни\s+|или\s+|vs\s+)go(?=$|[^a-zа-я0-9])/g, (m) => m.replace(/go$/, "golang"))
+      .replace(/(?:язык[аеу]?\s+(?:программирования\s+)?|на\s+)го(?=$|[^a-zа-я0-9])/g, (m) => m.replace(/го$/, "golang"))
+      .replace(/^go(?=$|\s|[?!.,])/g, "golang");
+
+    // Common Russian transliterations (whole-word guarded!)
+    const aliases = [
+      [/(^|[^а-яa-z0-9])(?:питон|пайтон)(?:а|у|е|ом|ов)?(?=$|[^а-яa-z0-9])/g, "$1python"],
+      [/(^|[^а-яa-z0-9])раст(?:а|у|е|ом)?(?=$|[^а-яa-z0-9])/g, "$1rust"],
+      [/(^|[^а-яa-z0-9])(?:джаваскрипт|яваскрипт|жс|js)(?:а|у|е|ом)?(?=$|[^а-яa-z0-9])/g, "$1javascript"],
+      [/(^|[^а-яa-z0-9])(?:тайпскрипт|тс|ts)(?:а|у|е|ом)?(?=$|[^а-яa-z0-9])/g, "$1typescript"],
+      [/(^|[^а-яa-z0-9])(?:джав|яв)(?:а|у|е|ы|ой)(?=$|[^а-яa-z0-9])/g, "$1java"],
+      [/(^|[^а-яa-z0-9])голанг(?:а|у|е|ом)?(?=$|[^а-яa-z0-9])/g, "$1golang"],
+      [/(^|[^а-яa-z0-9])котлин(?:а|у|е|ом)?(?=$|[^а-яa-z0-9])/g, "$1kotlin"],
+      [/(^|[^а-яa-z0-9])свифт(?:а|у|е|ом)?(?=$|[^а-яa-z0-9])/g, "$1swift"],
+      [/(^|[^а-яa-z0-9])руби(?=$|[^а-яa-z0-9])/g, "$1ruby"],
+      [/(^|[^а-яa-z0-9])(?:пхп|пых[аеу]|рнр)(?=$|[^а-яa-z0-9])/g, "$1php"],
+      [/(^|[^а-яa-z0-9])плюс(?:ы|ах|ов)(?=$|[^а-яa-z0-9])/g, "$1cpp"],
+      [/(^|[^а-яa-z0-9])шарп(?:а|у|е)?(?=$|[^а-яa-z0-9])/g, "$1csharp"],
+      [/(^|[^а-яa-z0-9])паскал(?:ь|я|е|ю|ем)?(?=$|[^а-яa-z0-9])/g, "$1pascal"],
+      [/(^|[^а-яa-z0-9])докер(?:а|у|е|ом)?(?=$|[^а-яa-z0-9])/g, "$1docker"],
+      [/(^|[^а-яa-z0-9])кубер(?:нетес)?(?:а|у|е|ом)?(?=$|[^а-яa-z0-9])/g, "$1kubernetes"],
+      [/(^|[^а-яa-z0-9])линукс(?:а|у|е|ом)?(?=$|[^а-яa-z0-9])/g, "$1linux"],
+      [/(^|[^а-яa-z0-9])гитхаб(?:а|у|е|ом)?(?=$|[^а-яa-z0-9])/g, "$1github"],
+      [/(^|[^а-яa-z0-9])гит(?:а|у|е|ом)?(?=$|[^а-яa-z0-9])/g, "$1git"],
+      [/(^|[^а-яa-z0-9])постгрес(?:а|у|е|ом)?(?=$|[^а-яa-z0-9])/g, "$1postgresql"],
+      [/(^|[^а-яa-z0-9])редис(?:а|у|е|ом)?(?=$|[^а-яa-z0-9])/g, "$1redis"],
+      [/(^|[^а-яa-z0-9])нгинкс(?:а|у|е)?(?=$|[^а-яa-z0-9])/g, "$1nginx"],
+      [/(^|[^а-яa-z0-9])реакт(?:а|у|е|ом)?(?=$|[^а-яa-z0-9])/g, "$1react"],
+      [/(^|[^а-яa-z0-9])флаттер(?:а|у|е|ом)?(?=$|[^а-яa-z0-9])/g, "$1flutter"],
+      [/(^|[^а-яa-z0-9])джанго(?=$|[^а-яa-z0-9])/g, "$1django"],
+      [/(^|[^а-яa-z0-9])фласк(?:а|у|е)?(?=$|[^а-яa-z0-9])/g, "$1flask"],
+      [/(^|[^а-яa-z0-9])фастапи(?=$|[^а-яa-z0-9])/g, "$1fastapi"],
+      [/(^|[^а-яa-z0-9])майнкрафт(?:а|у|е)?(?=$|[^а-яa-z0-9])/g, "$1minecraft"],
+      [/(^|[^а-яa-z0-9])телеграм(?:а|е|у|м)?(?=$|[^а-яa-z0-9])/g, "$1telegram"],
+      [/(^|[^а-яa-z0-9])андроид(?:а|у|е)?(?=$|[^а-яa-z0-9])/g, "$1android"],
+      [/(^|[^а-яa-z0-9])(?:виндовс|винд[аеуы])(?=$|[^а-яa-z0-9])/g, "$1windows"],
+      [/(^|[^а-яa-z0-9])хтмл(?=$|[^а-яa-z0-9])/g, "$1html"],
+      [/(^|[^а-яa-z0-9])цсс(?=$|[^а-яa-z0-9])/g, "$1css"],
+      [/(^|[^а-яa-z0-9])сиквел(?=$|[^а-яa-z0-9])/g, "$1sql"],
+    ];
+    for (let i = 0; i < aliases.length; i++) {
+      s = s.replace(aliases[i][0], aliases[i][1]);
+    }
+    return s;
+  }
+
+  function tokenizeEntities(str) {
+    const c = canonicalizeEntityText(str);
+    const raw = c.match(/[a-zа-я0-9_]+/g) || [];
+    const set = new Set();
+    for (let i = 0; i < raw.length; i++) {
+      const t = raw[i];
+      if (t.length >= 2) set.add(t);
+    }
+    return set;
+  }
+
+  /**
+   * Extract explicit target entities from a user query (so "знаешь ли ты язык python" -> ["python"],
+   * "знаешь ли ты язык kotlin" -> ["kotlin"], "знаешь ли ты язык c++" -> ["cpp"],
+   * "знаешь ли ты язык php" -> ["php"], "знаешь ли ты язык go" -> ["golang"]).
+   */
+  function extractFocusEntities(rawQuery) {
+    const raw = String(rawQuery || "").trim();
+    if (!raw) return [];
+    const c = canonicalizeEntityText(raw);
+    const toks = c.match(/[a-zа-я0-9_]+/g) || [];
+    const found = [];
+    const add = (tok) => {
+      if (!tok || WRAPPER_SKIP.has(tok) || /^\d+$/.test(tok)) return;
+      if (!found.includes(tok)) found.push(tok);
+    };
+
+    // 1. Any known distinct tech/named entity anywhere in the query
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i];
+      if (KNOWN_ENTITIES.has(t)) add(t);
+    }
+
+    // 2. Explicit Latin proper/technical token in a Russian query (e.g. "знаешь ли ты gleam / bun / astro / ollama")
+    const hasCyrillic = /[а-я]/.test(c);
+    if (hasCyrillic) {
+      for (let i = 0; i < toks.length; i++) {
+        const t = toks[i];
+        if (/^[a-z][a-z0-9_]{1,}$/.test(t) && !/^(?:vs|ok|hi|no|or|and|the|for|gpt|mini|llm|api|npm|pypi|url|http|https|illsuion|iskra|ai|it|ml|dl|os|ui|ux|db|io|pc|id)$/.test(t)) {
+          add(t);
+        }
+      }
+    }
+
+    // 3. Explicit subject after "язык <X>" or "знаешь ли ты (про|о) <X>"
+    const mLang = c.match(/(?:^|[^a-zа-я0-9])язык[аеу]?\s+(?:программирования\s+)?([a-zа-я0-9_]{2,26})/);
+    if (mLang) add(mLang[1]);
+
+    const mKnow = c.match(/^(?:а\s+)?(?:ты\s+)?(?:знаешь|знаеш|умеешь|слышал|слыхал)(?:\s+ли)?(?:\s+ты)?(?:\s+(?:что\s+такое|про|об?|язык|фреймворк|библиотеку|программу|игру|писать\s+на|работать\s+с))?\s+([a-zа-я0-9_]{2,26})$/);
+    if (mKnow) add(mKnow[1]);
+
+    return found.slice(0, 4);
+  }
+
+  function hasWholeEntity(tokenSet, entity) {
+    if (!tokenSet || !entity) return false;
+    if (tokenSet.has(entity)) return true;
+    // Allow Russian plural/case stem ONLY for Cyrillic non-ambiguous tokens >= 5 chars
+    if (/^[а-я]{5,}$/.test(entity)) {
+      const pref = entity.slice(0, entity.length - 1);
+      for (const t of tokenSet) {
+        if (t.length >= pref.length && t.length <= entity.length + 2 && t.startsWith(pref)) return true;
+      }
+    }
+    return false;
+  }
+
+  function rebrandText(text) {
+    if (!text) return "";
+    // Replace capitalized legacy brand "Искра" / "Iskra" in self-identity statements;
+    // NEVER touches lowercase physics words like "искривление", "дискриминант", "искра малая".
+    return String(text)
+      .replace(/(^|[^а-яА-ЯёЁa-zA-Z])Я\s+[Ии]скра(?=$|[^а-яА-ЯёЁ])/g, "$1Я illsuion gpt")
+      .replace(/(^|[^а-яА-ЯёЁa-zA-Z])Искра\s+ИИ(?=$|[^а-яА-ЯёЁ])/g, "$1illsuion gpt")
+      .replace(/(^|[^а-яА-ЯёЁa-zA-Z])Искра(?=\s*[—–\-:,!.?]|$)/g, "$1illsuion gpt")
+      .replace(/(^|[^а-яА-ЯёЁa-zA-Z])(?:зовут|называюсь)\s+[Ии]скра(?=$|[^а-яА-ЯёЁ])/g, (m) => m.replace(/[Ии]скра/, "illsuion gpt"))
+      .replace(/\bIskra(?:\s+AI|\s+Local\s+AI)?\b/g, "illsuion gpt");
+  }
+
+  /**
+   * Detect broken BPE / high-temperature Mini-GPT gibberish such as:
+   *   "Коколо 1000 н 1 1 ( ггки 140 г50–140 г50 гг. Ноога Sna км км км секунного26нов..."
+   */
+  function assessGptCoherence(text, opts) {
+    const raw = String(text || "").trim();
+    const o = opts || {};
+    const avgProb = typeof o.avgProb === "number" ? o.avgProb : 0.6;
+    const temp = typeof o.temperature === "number" ? o.temperature : 0.55;
+    const reasons = [];
+
+    if (raw.length < 4) return { ok: false, score: 0, reasons: ["empty"] };
+
+    const words = raw.split(/\s+/).filter(Boolean);
+    const nW = words.length;
+    if (nW === 0) return { ok: false, score: 0, reasons: ["empty"] };
+
+    let gluedAlnum = 0;      // e.g. "г50", "секунного26нов", "26нов"
+    let weirdCase = 0;       // e.g. "ТныерКрабоденирен"
+    let mixedScript = 0;     // Cyrillic + Latin in the same word
+    let singleGarbage = 0;   // isolated 1-letter fragments like "н", "m", "Б" (excluding valid RU prepositions)
+    let badConsonants = 0;   // impossible Cyrillic consonant clusters ("ггки", "тныер", "квмн")
+    let repeats = 0;         // "км км км", "1 1"
+    const validOne = new Set(["и", "в", "с", "к", "у", "о", "а", "я", "—", "-", "–", "•", "1", "2", "3", "4", "5", "x", "y", "a", "i"]);
+
+    for (let i = 0; i < nW; i++) {
+      const w = words[i].replace(/^[("«'\[{]+|[)"»'\]}.,!?;:]+$/g, "");
+      if (!w) continue;
+      if (i > 0) {
+        const prev = words[i - 1].replace(/^[("«'\[{]+|[)"»'\]}.,!?;:]+$/g, "");
+        if (prev && prev.toLowerCase() === w.toLowerCase() && w.length >= 1) repeats++;
+      }
+      if (/[а-яА-ЯёЁ]\d|\d[а-яА-ЯёЁ]/.test(w) && !/^\d+(?:й|я|е|м|х|г|с|м|км|см|мм|кг|гб|мб|кб|в|а|вт|гц|°c?)$/i.test(w)) {
+        gluedAlnum++;
+      }
+      if (/[а-яё][А-ЯЁ]/.test(w)) weirdCase++;
+      if (/[а-яА-ЯёЁ]/.test(w) && /[a-zA-Z]/.test(w)) mixedScript++;
+      if (w.length === 1 && !validOne.has(w.toLowerCase()) && !/^\d$/.test(w)) singleGarbage++;
+      if (/([бвгджзйклмнпрстфхцчшщ])\1[бвгджзйклмнпрстфхцчшщ]/i.test(w) || /^[бвгджзйклмнпрстфхцчшщ]{4,}/i.test(w)) {
+        badConsonants++;
+      }
+    }
+
+    // Unbalanced parens/quotes
+    const openP = (raw.match(/\(/g) || []).length;
+    const closeP = (raw.match(/\)/g) || []).length;
+    if (Math.abs(openP - closeP) >= 1 && nW >= 5) reasons.push("unbalanced_parens");
+
+    // Bigram repetition
+    let biRep = 0;
+    const seenBi = new Set();
+    for (let i = 0; i < nW - 1; i++) {
+      const bi = (words[i] + " " + words[i + 1]).toLowerCase();
+      if (seenBi.has(bi)) biRep++;
+      else seenBi.add(bi);
+    }
+
+    let penalty = 0;
+    if (gluedAlnum >= 1) { penalty += gluedAlnum * 0.28; reasons.push("glued_digits"); }
+    if (weirdCase >= 1) { penalty += weirdCase * 0.35; reasons.push("midword_caps"); }
+    if (mixedScript >= 1) { penalty += mixedScript * 0.35; reasons.push("mixed_script"); }
+    if (badConsonants >= 1) { penalty += badConsonants * 0.25; reasons.push("bad_cluster"); }
+    if (singleGarbage >= 2 || (nW >= 4 && singleGarbage / nW > 0.14)) { penalty += 0.32; reasons.push("orphan_chars"); }
+    if (repeats >= 2 || (nW >= 6 && repeats / nW > 0.12)) { penalty += 0.35; reasons.push("token_stutter"); }
+    if (nW >= 10 && biRep / nW > 0.22) { penalty += 0.35; reasons.push("bigram_loop"); }
+    if (avgProb < 0.34) { penalty += (0.34 - avgProb) * 2.2; reasons.push(`low_prob:${avgProb.toFixed(2)}`); }
+    if (temp > 1.05 && avgProb < 0.48) { penalty += 0.30; reasons.push("high_temp_entropy"); }
+    if (reasons.includes("unbalanced_parens")) penalty += 0.16;
+
+    // Ends abruptly mid-fragment (e.g. trailing single uppercase letter " Б" or comma)
+    if (/\s[А-ЯA-Zа-яa-z]$/.test(raw) && !/\s(?:я|и|в|а|о|с)$/i.test(raw) && nW >= 6) {
+      penalty += 0.24;
+      reasons.push("truncated_tail");
+    }
+
+    const score = Math.max(0, Math.min(1, 1 - penalty));
+    return { ok: score >= 0.56, score, reasons };
+  }
+
   // ---------- Base64 -> Int8 -> Float32 dequantization ----------
   function decodeBase64Bytes(b64) {
     if (typeof atob === "function") {
@@ -474,7 +733,8 @@
         }
       }
 
-      // Collect top-5 base candidates
+      // Collect top-5 base candidates + ANY base entry matching an explicit focus entity!
+      const focusEntities = extractFocusEntities(text);
       const topBaseIdx = [];
       for (let k = 0; k < Math.min(5, N); k++) {
         let bi = -1;
@@ -488,6 +748,19 @@
         if (bi >= 0) topBaseIdx.push(bi);
       }
 
+      if (focusEntities.length > 0) {
+        for (let r = 0; r < N; r++) {
+          if (disabledSet && disabledSet.has(this.kb[r].id)) continue;
+          if (topBaseIdx.includes(r)) continue;
+          const entry = this.kb[r];
+          const ov = overrides && overrides[entry.id] ? overrides[entry.id] : null;
+          const titleToks = tokenizeEntities((ov && ov.title) || entry.title || "");
+          if (focusEntities.some((fe) => hasWholeEntity(titleToks, fe))) {
+            topBaseIdx.push(r);
+          }
+        }
+      }
+
       for (const r of topBaseIdx) {
         const entry = this.kb[r];
         const ov = overrides && overrides[entry.id] ? overrides[entry.id] : null;
@@ -498,8 +771,8 @@
           topic: entry.topic,
           topicLabel: ov ? (this.topicLabels[entry.topic] || entry.topic) + " · ред." : (this.topicLabels[entry.topic] || entry.topic),
           title: (ov && ov.title) || entry.title,
-          answer: (ov && ov.answer) || entry.answer,
-          followup: ov && ov.followup !== undefined ? ov.followup : (entry.followup || ""),
+          answer: rebrandText((ov && ov.answer) || entry.answer),
+          followup: ov && ov.followup !== undefined ? rebrandText(ov.followup) : rebrandText(entry.followup || ""),
           related: entry.related || [],
           cosine: baseScores[r],
           score: baseScores[r],
@@ -507,13 +780,77 @@
         });
       }
 
+      // v2.5 Distinct-Entity Alignment & Anti-Confusion Guard!
+      // Prevents e.g. "знаешь ли ты язык python/ruby" -> "rust", "php" -> "pH", "java" -> "javascript",
+      // "c++" -> "запомни меня", "go" -> "hello", "kotlin" -> "запомни меня"!
+      let missingEntities = [];
+      let entityBoostApplied = false;
+      if (focusEntities.length > 0 && candidates.length > 0) {
+        const matchedAny = new Set();
+        for (let i = 0; i < candidates.length; i++) {
+          const c = candidates[i];
+          const tToks = tokenizeEntities(c.title || "");
+          const aToks = tokenizeEntities((c.answer || "").slice(0, 320));
+          let titleHits = 0;
+          let bodyHits = 0;
+          for (let f = 0; f < focusEntities.length; f++) {
+            const fe = focusEntities[f];
+            if (hasWholeEntity(tToks, fe)) {
+              titleHits++;
+              matchedAny.add(fe);
+            } else if (hasWholeEntity(aToks, fe)) {
+              bodyHits++;
+              matchedAny.add(fe);
+            }
+          }
+          if (titleHits === focusEntities.length) {
+            // Exact entity match in title! Preserve relative ranking between e.g. "python" vs "функция на python"
+            const isShortDef = /^(?:что такое|what is|язык программирования|команды)\s+/i.test(c.title || "") || tToks.size <= focusEntities.length + 1;
+            const queryLooksLikeDef = /^(?:а\s+)?(?:ты\s+)?(?:знаешь|знаеш|что такое|расскажи|объясни|слышал|кто такой|what is)(?=$|[^а-яёa-z0-9])/i.test(text.trim());
+            const boost = isShortDef && queryLooksLikeDef ? 0.42 : 0.24;
+            c.score = Math.min(0.99, Math.max(c.score + boost, isShortDef && queryLooksLikeDef ? 0.88 : 0.62));
+            c._entityMatch = "title";
+            entityBoostApplied = true;
+          } else if (titleHits > 0) {
+            c.score = Math.min(0.96, c.score + 0.14 * (titleHits / focusEntities.length));
+            c._entityMatch = "partial";
+          } else if (bodyHits > 0 && focusEntities.length === 1) {
+            // Only mentioned in body, check whether title is actually about a RIVAL known entity!
+            let rivalInTitle = false;
+            for (const tt of tToks) {
+              if (KNOWN_ENTITIES.has(tt) && !focusEntities.includes(tt)) { rivalInTitle = true; break; }
+            }
+            if (rivalInTitle) {
+              c.score *= 0.22;
+              c._entityMatch = "rival";
+            } else {
+              c.score = Math.min(c.score, 0.52);
+              c._entityMatch = "body";
+            }
+          } else {
+            // Candidate does NOT mention the requested focus entity at all!
+            let rivalInTitle = false;
+            for (const tt of tToks) {
+              if (KNOWN_ENTITIES.has(tt) && !focusEntities.includes(tt)) { rivalInTitle = true; break; }
+            }
+            c.score = rivalInTitle ? Math.min(0.20, c.score * 0.18) : Math.min(0.28, c.score * 0.34);
+            c._entityMatch = rivalInTitle ? "rival" : "miss";
+          }
+        }
+        missingEntities = focusEntities.filter((fe) => !matchedAny.has(fe));
+      }
+
       candidates.sort((a, b) => b.score - a.score);
       const best = candidates[0];
       const second = candidates[1] || { score: 0 };
 
-      // Calibrated confidence (exact same formula as train.py for base entries)
+      // Calibrated confidence (exact same formula as train.py for base entries, adjusted for entity guard)
       let confidence = 0.0;
-      if (
+      if (best && (best._entityMatch === "miss" || best._entityMatch === "rival")) {
+        confidence = Math.min(0.26, Math.max(0, best.score));
+      } else if (best && best._entityMatch === "title" && entityBoostApplied) {
+        confidence = Math.min(0.99, Math.max(0.76, best.score));
+      } else if (
         best &&
         best.isCustom &&
         (best.exact ||
@@ -563,6 +900,8 @@
         knownRatio: enc.knownRatio,
         confidence,
         tier,
+        focusEntities,
+        missingEntities,
         thresholds: { low: lowThr, med: medThr },
         latencyMs,
       };
@@ -962,6 +1301,7 @@
       const trace = [];
       const genIds = [];
       let textSoFar = "";
+      let probSum = 0;
       const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
       let lastPaint = 0;
       let stoppedBy = "max_tokens";
@@ -985,6 +1325,7 @@
           seq.splice(0, seq.length - this.cfg.max_seq);
         }
         genIds.push(res.tokenId);
+        probSum += Number(res.prob) || 0;
         textSoFar += res.piece;
 
         if (trace.length < MAX_TRACE) {
@@ -1001,7 +1342,7 @@
         // Smooth per-token stream on short outputs; throttled UI repaint on huge outputs (up to 10k tokens)
         if (onToken && (step < 80 || now - lastPaint >= 85 || step === maxNew - 1)) {
           lastPaint = now;
-          onToken(textSoFar.trim(), res, step + 1, maxNew);
+          onToken(rebrandText(textSoFar.trim()), res, step + 1, maxNew);
         }
 
         // Yield to event loop so Android WebView repaints & Stop button reacts immediately
@@ -1013,7 +1354,9 @@
       }
 
       const elapsedMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
-      const finalText = textSoFar.trim();
+      const finalText = rebrandText(textSoFar.trim());
+      const avgProb = genIds.length > 0 ? probSum / genIds.length : 0;
+      const coherence = assessGptCoherence(finalText, { avgProb, temperature: options.temperature });
       return {
         text: finalText,
         tokens: genIds.length,
@@ -1021,6 +1364,8 @@
         promptTokens: promptLen,
         elapsedMs,
         tokPerSec: elapsedMs > 0 ? (genIds.length / (elapsedMs / 1000)) : 0,
+        avgProb,
+        coherence,
         trace,
         traceTruncated: genIds.length > MAX_TRACE,
         slidingWindowUsed: (promptLen + genIds.length) > this.cfg.max_seq,
@@ -1057,11 +1402,16 @@
         }
       }
       const elapsedMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+      const finalText = rebrandText(textOut.trim());
+      const avgProb = trace.length > 0 ? trace.reduce((s, x) => s + (x.prob || 0), 0) / trace.length : 0.5;
+      const coherence = assessGptCoherence(finalText, { avgProb, temperature: options.temperature });
       return {
-        text: textOut.trim(),
+        text: finalText,
         tokens: genIds.length,
         elapsedMs,
         tokPerSec: elapsedMs > 0 ? (genIds.length / (elapsedMs / 1000)) : 0,
+        avgProb,
+        coherence,
         trace,
         traceTruncated: genIds.length > MAX_TRACE,
         slidingWindowUsed: (promptLen + genIds.length) > this.cfg.max_seq,
@@ -1074,6 +1424,13 @@
     normalizeText,
     tokenizeWords,
     wordSubwords,
+    canonicalizeEntityText,
+    tokenizeEntities,
+    extractFocusEntities,
+    hasWholeEntity,
+    rebrandText,
+    assessGptCoherence,
+    KNOWN_ENTITIES,
     SemanticEncoderEngine,
     MiniGPTEngine,
   };

@@ -1407,18 +1407,23 @@ button {
   flex-shrink: 0;
 }
 
-/* ---------- Toast ---------- */
+/* ---------- Toast (top-anchored below topbar so it NEVER overlaps composer or GPT sliders) ---------- */
 .toast {
   position: fixed;
-  bottom: 84px;
+  top: calc(var(--topbar-h, 54px) + 10px);
+  bottom: auto;
   left: 50%;
-  transform: translateX(-50%) translateY(12px);
+  transform: translateX(-50%) translateY(-10px);
   background: var(--text);
   color: var(--bg);
-  padding: 8px 15px;
+  padding: 7px 14px;
   border-radius: 99px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.18s, transform 0.18s;
@@ -1427,8 +1432,34 @@ button {
 }
 
 .toast.show {
-  opacity: 1;
+  opacity: 0.96;
   transform: translateX(-50%) translateY(0);
+}
+
+.gpt-temp-warn {
+  font-size: 11px;
+  font-weight: 600;
+  color: #d97706;
+  background: rgba(217, 119, 6, 0.12);
+  padding: 2px 7px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+[data-theme="dark"] .gpt-temp-warn {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.15);
+}
+
+.gpt-guard-raw {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--bg-soft);
+  border: 1px dashed var(--border);
+  font-size: 11.5px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  word-break: break-word;
 }
 
 /* ---------- Responsive (Android phone & narrow viewports) ---------- */

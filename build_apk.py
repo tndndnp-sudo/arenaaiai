@@ -39,15 +39,17 @@ ANDROID_ASSETS = ROOT / "android" / "app" / "src" / "main" / "assets"
 ANDROID_ADMIN_ASSETS = ROOT / "android" / "app" / "src" / "admin" / "assets"
 CACHE_DIR = ROOT / ".cache"
 
-VERSION_CODE = 7
-VERSION_NAME = "2.4.0"
-MIN_REQUIRED_VERSION_CODE = 7
+VERSION_CODE = 8
+VERSION_NAME = "2.5.0"
+MIN_REQUIRED_VERSION_CODE = 8
 RELEASE_REPO = "tndndnp-sudo/arenaaiai"
 RELEASE_BRANCH = "arena/18f50696-arenaaiai"
 RELEASE_CHANGELOG = (
-    "v2.4.0: MAX-мощность фонового обучения (80 тем/волна, 32 потока, 0 КД, глубокий поиск RU/EN Википедии + npm), "
-    "безлимитная память и вес БД (IndexedDB), граф связей тем и пошаговые рассуждения 💭 + локальный RAG для API, "
-    "а также обязательная система автообновления APK."
+    "v2.5.0: 🧠 Полноценная память чата и профиль пользователя (/memory, местоимения «он/она», «а чем он лучше rust?», «а go?», «объясни проще», «о чём мы говорили?»), "
+    "🎯 защита от подмены сущностей (Python больше не путается с Rust, PHP с pH, Java с JS, C++ и Go определяются точно + исправлен NaN% на чипах тем), "
+    "🌐 умный живой Гибрид (для свободных/новых вопросов и кода автоматически подключает бесплатный живой ИИ с памятью + RAG из вашей базы и веб-поиск), "
+    "🛡 Mini-GPT Анти-бред (переименовано «Я Искра» → «illsuion gpt», безопасный Temp 0.50, автоматическая замена шумного вывода), "
+    "✨ уведомления о волнах обучения перенесены вверх и больше не перекрывают поле ввода."
 )
 MIN_SDK = 24       # Android 7.0+
 TARGET_SDK = 34    # Android 14 (avoids forced API 35 edge-to-edge overlap)

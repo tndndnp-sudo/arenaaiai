@@ -26,6 +26,7 @@
     "которая", "которое", "является", "источник", "википедия", "статья", "расскажи", "объясни",
     "скажи", "покажи", "напиши", "сравни", "связан", "связаны", "связано", "связь", "общего",
     "отличие", "отличия", "разница", "лучше", "чем", "почему", "зачем", "влияет", "влияние",
+    "знаешь", "знаеш", "умеешь", "можешь", "слышал", "слыхал", "подскажи", "язык", "языки", "языке", "языков", "программирования", "программирование", "такое", "такой", "такая",
     "the", "and", "for", "with", "that", "this", "from", "are", "was", "were", "have", "has",
     "package", "install", "npm", "pypi", "https", "http", "www", "org", "com", "wiki",
   ]);
@@ -139,13 +140,13 @@
     } else if ((m = low.match(/как\s+(.{2,50}?)\s+(?:влияет|воздействует|помогает|относится|работает\s+с|используется\s+в|применяется\s+в)\s+(?:на\s+|в\s+|для\s+)?(.{2,50}?)[\s?!.]*$/i))) {
       intent = "relation";
       clauses = [m[1].trim(), m[2].trim()];
-    } else if (/^(?:почему|зачем|из-за\s+чего|что\s+будет\s+если|к\s+чему\s+приводит)\b/i.test(low)) {
+    } else if (/^(?:почему|зачем|из-за\s+чего|что\s+будет\s+если|к\s+чему\s+приводит)(?=$|[^а-яa-z0-9])/i.test(low)) {
       intent = "causal";
     }
     // 3. Multi-part question: split by "?", ";", "а также", "и ещё", "и как", "и что"
-    else if (/[;]|(\?.+\S)|\b(?:а\s+также|и\s+еще|и\s+расскажи|и\s+объясни|и\s+что\s+такое|и\s+как)\b/i.test(low)) {
+    else if (/[;]|(\?.+\S)|(?:^|\s)(?:а\s+также|и\s+еще|и\s+расскажи|и\s+объясни|и\s+что\s+такое|и\s+как)(?=$|\s|[?!.,])/i.test(low)) {
       const parts = q
-        .split(/\s*(?:[;?]+|\bа\s+также\b|\bи\s+ещ[её]\b|\bи\s+(?=расскажи|объясни|что\s+такое|как\s+работает|как\s+устроен))\s*/i)
+        .split(/\s*(?:[;?]+|(?<=\s|^)а\s+также(?=\s|$)|(?<=\s|^)и\s+ещ[её](?=\s|$)|(?<=\s|^)и\s+(?=расскажи|объясни|что\s+такое|как\s+работает|как\s+устроен))\s*/i)
         .map((s) => s.trim())
         .filter((s) => s.length >= 3);
       if (parts.length >= 2) {
@@ -154,11 +155,15 @@
       }
     }
     // 4. How-to / practical guide
-    else if (/^(?:как\s+(?:сделать|настроить|приготовить|сварить|научиться|начать|выбрать|создать|установить|улучшить|починить)|пошагово|инструкция|план)\b/i.test(low)) {
+    else if (/^(?:как\s+(?:сделать|настроить|приготовить|сварить|научиться|начать|выбрать|создать|установить|улучшить|починить)|пошагово|инструкция|план)(?=$|[^а-яa-z0-9])/i.test(low)) {
       intent = "howto";
     }
-    // 5. Explain / analogy
-    else if (/\b(?:простыми\s+словами|на\s+пальцах|объясни|аналоги|поразмышляй|подумай|проанализируй|рассуждай)\b/i.test(low)) {
+    // 5. Direct familiarity check ("знаешь ли ты язык python?", "ты знаешь docker?", "слышал про rust?")
+    else if (/^(?:а\s+)?(?:ты\s+)?(?:знаешь|знаеш|слышал|слыхал|умеешь\s+(?:писать\s+на|работать\s+с|в)|разбираешься\s+в)(?:\s+ли)?(?:\s+ты)?(?=$|\s|[?!.,])/i.test(low)) {
+      intent = "yesno_know";
+    }
+    // 6. Explain / analogy
+    else if (/(?:^|[^а-яa-z0-9])(?:простыми\s+словами|на\s+пальцах|объясни|аналоги|поразмышляй|подумай|проанализируй|рассуждай)(?=$|[^а-яa-z0-9])/i.test(low)) {
       intent = "explain";
     }
 
@@ -321,6 +326,13 @@
         nd.stems = stemSet;
         nd.titleStems = titleStemSet;
         nd.stemLabel = stemLabel;
+        if (root.IskraNeural && typeof root.IskraNeural.tokenizeEntities === "function") {
+          nd.titleEnts = root.IskraNeural.tokenizeEntities(`${nd.title} ${nd.keywords.join(" ")}`);
+          nd.bodyEnts = root.IskraNeural.tokenizeEntities(nd.answer.slice(0, 340));
+        } else {
+          nd.titleEnts = titleStemSet;
+          nd.bodyEnts = stemSet;
+        }
 
         for (const st of stemSet) {
           let list = inv.get(st);
@@ -377,6 +389,10 @@
         }
       }
       const normDenom = Math.max(0.8, maxPossibleIdf * 1.4);
+      const neural = root.IskraNeural || {};
+      const focusEnts = typeof neural.extractFocusEntities === "function" ? neural.extractFocusEntities(clauseText) : [];
+      const knownSet = neural.KNOWN_ENTITIES || null;
+      const hasEnt = typeof neural.hasWholeEntity === "function" ? neural.hasWholeEntity : ((s, e) => s && s.has(e));
 
       const best = [];
       for (let i = 0; i < N; i++) {
@@ -388,9 +404,38 @@
           if (nt === qNormStr) exactBonus = 0.35;
           else if (nt.length >= 4 && (qNormStr.includes(nt) || nt.includes(qNormStr))) exactBonus = 0.16;
         }
-        const combined = hasQVec
+        let combined = hasQVec
           ? (cos * 0.62 + lex * 0.44 + exactBonus)
           : (lex * 0.85 + exactBonus);
+
+        // v2.5 Distinct-Entity Alignment Guard inside Reasoning Graph!
+        if (focusEnts.length > 0) {
+          const tEnts = nodes[i].titleEnts;
+          const bEnts = nodes[i].bodyEnts;
+          let tHits = 0;
+          let bHits = 0;
+          for (let f = 0; f < focusEnts.length; f++) {
+            if (hasEnt(tEnts, focusEnts[f])) tHits++;
+            else if (hasEnt(bEnts, focusEnts[f])) bHits++;
+          }
+          if (tHits === focusEnts.length) {
+            const isDef = /^(?:что такое|what is|язык программирования|команды)\s+/i.test(nodes[i].title || "") || (tEnts && tEnts.size <= focusEnts.length + 2);
+            combined = Math.min(0.99, Math.max(combined + (isDef ? 0.38 : 0.22), isDef ? 0.88 : 0.62));
+          } else if (tHits > 0) {
+            combined = Math.min(0.95, combined + 0.12 * (tHits / focusEnts.length));
+          } else if (bHits > 0 && focusEnts.length === 1) {
+            let rival = false;
+            if (knownSet && tEnts) {
+              for (const tt of tEnts) {
+                if (knownSet.has(tt) && !focusEnts.includes(tt)) { rival = true; break; }
+              }
+            }
+            combined = rival ? Math.min(0.18, combined * 0.18) : Math.min(0.46, combined * 0.72);
+          } else {
+            combined = Math.min(0.22, combined * 0.24);
+          }
+        }
+
         if (combined < 0.20) continue;
         if (best.length < topK) {
           best.push({ idx: i, score: combined, cos, lex });
@@ -606,10 +651,14 @@
         causal: "Причинно-следственный анализ",
         multi: "Составной вопрос (несколько подтем)",
         howto: "Практический синтез и шаги",
+        yesno_know: "Проверка знания конкретной темы",
         explain: "Объяснение и связывание идей",
         synthesis: "Синтез знаний по графу тем",
       };
-      thoughtSteps.push(`1. Разбор запроса: тип «${intentNames[plan.intent]}», ключевые концепты: ${plan.stems.length ? plan.stems.slice(0, 7).join(", ") : "контекст целиком"}.`);
+      if (opts && opts.memoryNote) {
+        thoughtSteps.push(`0. ${opts.memoryNote}.`);
+      }
+      thoughtSteps.push(`1. Разбор запроса: тип «${intentNames[plan.intent]}», ключевые концепты: ${plan.stems.length ? plan.stems.slice(0, 7).join(", ") : "контекст целиком"}${basePred.focusEntities && basePred.focusEntities.length ? ` · фокус-сущности: [${basePred.focusEntities.join(", ")}]` : ""}.`);
 
       // Hop 1: Retrieve per clause + full query
       const primaryHits = [];
@@ -645,15 +694,25 @@
         }
       }
 
-      // If truly nothing matches well -> let caller offer /Learn_how + background queue!
+      if (plan.intent !== "compare" && plan.intent !== "relation" && plan.intent !== "multi") {
+        primaryHits.sort((a, b) => b.score - a.score);
+      }
+
+      // Strict missing-entity guard: if the user asked about a specific entity (e.g. Kotlin, Go, Swift)
+      // that is NOT present in our local DB at all, report mode="low" honestly instead of substituting Rust!
+      const missingEntities = Array.isArray(basePred.missingEntities) ? basePred.missingEntities : [];
       const topScore = Math.max(basePred.confidence || 0, primaryHits[0] ? primaryHits[0].score : 0);
-      if (primaryHits.length === 0 || (basePred.tier === "low" && topScore < 0.37 && primaryHits.length < 2)) {
+      const isMissingOnlySingle = missingEntities.length > 0 && basePred.focusEntities && basePred.focusEntities.length === missingEntities.length && topScore < 0.55;
+      if (isMissingOnlySingle || primaryHits.length === 0 || (basePred.tier === "low" && topScore < 0.37 && primaryHits.length < 2)) {
         return {
           mode: "low",
           pred: basePred,
+          missingEntities,
           thoughtSteps: [
             ...thoughtSteps,
-            `3. В графе (${nodes.length} тем) не нашлось надёжных опорных узлов (макс. близость ${Math.round(topScore * 100)}%). Чтобы не выдумывать, лучше изучить тему в интернете.`,
+            missingEntities.length
+              ? `3. Защита от подмены сущностей: тема «${missingEntities.join(", ")}» пока отсутствует в локальной базе (${nodes.length} тем) — не подменяю её другой темой.`
+              : `3. В графе (${nodes.length} тем) не нашлось надёжных опорных узлов (макс. близость ${Math.round(topScore * 100)}%). Чтобы не выдумывать, лучше обратиться к живому ИИ или интернету.`,
           ],
           graphStats: { nodes: nodes.length, edges: approxEdges },
         };
@@ -673,6 +732,7 @@
         linksFound.push({
           from: capTitle(nodes[primaryIdxs[0]].title),
           to: capTitle(nodes[primaryIdxs[1]].title),
+          strength: Math.max(0, Math.min(0.99, directLk.strength)),
           pct: Math.round(directLk.strength * 100),
           cosPct: Math.round(directLk.cos * 100),
           shared: directLk.shared.map((x) => x.label),
@@ -682,6 +742,7 @@
         linksFound.push({
           from: capTitle(nodes[primaryIdxs[0]].title),
           to: capTitle(nodes[nb.idx].title),
+          strength: Math.max(0, Math.min(0.99, nb.score)),
           pct: Math.round(nb.score * 100),
           shared: nb.sharedLabels,
           isBridge: Boolean(nb.isBridge),
@@ -700,9 +761,22 @@
       // ---- Compose synthesized analytical Russian response ----
       const usedStems = new Set();
       const usedNodes = [];
+      const scoreByIdx = new Map();
+      primaryHits.forEach((h) => scoreByIdx.set(h.idx, Math.max(0, Math.min(0.99, h.score))));
+      neighbors.forEach((n) => {
+        if (!scoreByIdx.has(n.idx)) scoreByIdx.set(n.idx, Math.max(0, Math.min(0.99, n.score)));
+      });
       const markNode = (idx, role) => {
         if (!usedNodes.some((u) => u.id === nodes[idx].id)) {
-          usedNodes.push({ id: nodes[idx].id, title: capTitle(nodes[idx].title), topicLabel: nodes[idx].topicLabel, role });
+          const sc = scoreByIdx.has(idx) ? scoreByIdx.get(idx) : Math.max(0.35, Math.min(0.99, topScore * 0.8));
+          usedNodes.push({
+            id: nodes[idx].id,
+            title: capTitle(nodes[idx].title),
+            topicLabel: nodes[idx].topicLabel,
+            role,
+            score: sc,
+            pct: Math.round(sc * 100),
+          });
         }
       };
 
@@ -820,7 +894,12 @@
         }
 
         // Preserve practical step/code fidelity while synthesizing links!
-        if (codeBlk && (plan.intent === "howto" || /код|пример|python|js|sql|git|bash|html|css|rust|go/i.test(query))) {
+        if (plan.intent === "yesno_know") {
+          const cleanLbl = capTitle(main.title).replace(/^(?:Что такое|Кто такой|Кто такая|Язык программирования|Команды)\s+/i, "");
+          const niceLbl = cleanLbl.charAt(0).toUpperCase() + cleanLbl.slice(1);
+          out += `**Да, знаю — ${niceLbl}!**\n\n${mainSents.slice(0, 3).join(" ") || stripMarkdownForSentence(main.answer).slice(0, 440)}\n\n`;
+          if (codeBlk) out += `${codeBlk}\n\n`;
+        } else if (codeBlk && (plan.intent === "howto" || /код|пример|python|js|sql|git|bash|html|css|rust|go/i.test(query))) {
           out += `${mainSents.slice(0, 2).join(" ")}\n\n${codeBlk}\n\n`;
         } else {
           const lead = plan.intent === "explain"
@@ -840,12 +919,23 @@
             const tag = sp.shared.length ? ` *(через: ${sp.shared.slice(0, 3).join(", ")})*` : ` *(связь ${sp.pct}%)*`;
             out += `- **${capTitle(sn.title)}**${tag}${sSent ? ` — ${sSent}` : ""}\n`;
           }
-          out += `\n**💡 Вывод:** **${capTitle(main.title)}** лучше всего рассматривать не изолированно, а в связке с ${supporting.map((s) => `**${capTitle(nodes[s.idx].title)}**`).join(" и ")} — вместе они дают более полную картину.`;
+          if (plan.intent === "yesno_know") {
+            out += `\n*Можете спросить дальше: «приведи пример», «объясни проще» или «сравни его с Rust / JS» — я помню контекст нашего чата!*`;
+          } else {
+            out += `\n**💡 Вывод:** **${capTitle(main.title)}** лучше всего рассматривать не изолированно, а в связке с ${supporting.map((s) => `**${capTitle(nodes[s.idx].title)}**`).join(" и ")} — вместе они дают более полную картину.`;
+          }
           thoughtSteps.push(`5. Синтез: скомбинирована главная тема «${capTitle(main.title)}» + ${supporting.length} связанные темы через MMR.`);
+        } else if (plan.intent === "yesno_know") {
+          out += `*Можете спросить дальше: «приведи пример», «объясни проще» или «чем он отличается от …» — я помню контекст нашего чата!*`;
+          thoughtSteps.push(`5. Подтверждено знание темы «${capTitle(main.title)}».`);
         } else {
           out = main.answer;
           thoughtSteps.push(`5. Прямой ответ: подходящих смежных связей пока мало, использована наиболее точная запись.`);
         }
+      }
+
+      if (root.IskraNeural && typeof root.IskraNeural.rebrandText === "function") {
+        out = root.IskraNeural.rebrandText(out);
       }
 
       const latencyMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;

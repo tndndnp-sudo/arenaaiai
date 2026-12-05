@@ -28,15 +28,15 @@ EXPECTED_EDITIONS = {
     "illsuion-gpt.apk": {
         "pkg": "com.illsuion.gpt",
         "app_name": "illsuion gpt",
-        "ver_code": "7",
-        "ver_name": "2.4.0",
+        "ver_code": "8",
+        "ver_name": "2.5.0",
         "is_admin": False,
     },
     "illsuion-gpt-admin.apk": {
         "pkg": "com.illsuion.gpt.admin",
         "app_name": "illsuion gpt Admin",
-        "ver_code": "7",
-        "ver_name": "2.4.0-admin",
+        "ver_code": "8",
+        "ver_name": "2.5.0-admin",
         "is_admin": True,
     },
 }
@@ -70,6 +70,7 @@ def check_zip_and_alignment(raw: bytes, is_admin: bool):
             "assets/js/storage_db.js",
             "assets/js/updater.js",
             "assets/js/reasoning_engine.js",
+            "assets/js/chat_memory.js",
             "assets/js/auto_learner.js",
             "assets/js/free_apis.js",
             "assets/js/cloud_sync.js",

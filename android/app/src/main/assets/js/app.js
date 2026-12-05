@@ -9,8 +9,8 @@
       edition: "user",
       isAdmin: false,
       appName: "illsuion gpt",
-      version: "2.4.0",
-      versionCode: 7,
+      version: "2.5.0",
+      versionCode: 8,
       defaultRepo: "tndndnp-sudo/arenaaiai",
       defaultBranch: "arena/18f50696-arenaaiai",
       defaultDbPath: "db/knowledge_base.json",
@@ -23,6 +23,7 @@
   const cloudSync = window.IllsuionCloud || null;
   const unlimitedDB = window.IllsuionDB || null;
   const forceUpdater = window.IllsuionUpdater || null;
+  const chatMemory = window.IllsuionMemory || null;
 
   // Hide app chrome during Admin boot so the lock screen appears without flashing chat UI
   const appRootEl = document.querySelector(".app");
@@ -39,7 +40,8 @@
     theme: "iskra_theme_v1",
     mode: "iskra_mode_v1",
     userName: "iskra_user_name_v1",
-    gptOpts: "illsuion_gpt_opts_v2",
+    userMemory: "illsuion_user_memory_v1",
+    gptOpts: "illsuion_gpt_opts_v3",
     netEnabled: "iskra_net_enabled_v1",
     reasoning: "illsuion_reasoning_v1",
     apiRag: "illsuion_api_rag_v1",
@@ -240,12 +242,32 @@
   const report = bundle.report;
 
   const DEFAULT_GPT_OPTS = {
-    temperature: 0.25,
-    topK: 10,
-    topP: 0.9,
+    temperature: 0.50,
+    topK: 16,
+    topP: 0.85,
     maxTokens: APP_CFG.maxGptTokens || 10000,
     ignoreEos: false,
+    guardEnabled: true,
   };
+
+  function loadInitialUserMemory() {
+    const legacyName = lsGet(STORAGE_KEYS.userName, "");
+    const raw = lsGet(STORAGE_KEYS.userMemory, null);
+    if (!chatMemory) return { name: legacyName || "" };
+    const mem = chatMemory.ensureGlobalMemory(raw);
+    if (!mem.name && legacyName) mem.name = String(legacyName);
+    return mem;
+  }
+
+  function saveUserMemory() {
+    if (!state.userMemory) return;
+    if (state.userMemory.name && state.userMemory.name !== state.userName) {
+      state.userName = state.userMemory.name;
+      lsSet(STORAGE_KEYS.userName, state.userName);
+    }
+    lsSet(STORAGE_KEYS.userMemory, state.userMemory);
+    persistHeavy(STORAGE_KEYS.userMemory, state.userMemory);
+  }
 
   function loadInitialCloudDb() {
     const raw = lsGet(STORAGE_KEYS.cloudKB, null);
@@ -278,12 +300,17 @@
     reasoningEnabled: lsGet(STORAGE_KEYS.reasoning, true),
     apiLocalRag: lsGet(STORAGE_KEYS.apiRag, true),
     userName: lsGet(STORAGE_KEYS.userName, ""),
+    userMemory: loadInitialUserMemory(),
     gptOpts: Object.assign({}, DEFAULT_GPT_OPTS, lsGet(STORAGE_KEYS.gptOpts, {})),
     generating: false,
     abortCtrl: null,
     clearArmed: false,
   };
+  if (state.userMemory && state.userMemory.name && !state.userName) {
+    state.userName = state.userMemory.name;
+  }
   state.gptOpts.maxTokens = Math.max(8, Math.min(10000, Math.round(Number(state.gptOpts.maxTokens) || 10000)));
+  if (state.gptOpts.guardEnabled === undefined) state.gptOpts.guardEnabled = true;
 
   // Semantic Knowledge Graph & Multi-Hop Reasoner (v2.4)
   const reasoner = window.IllsuionReasoner ? window.IllsuionReasoner.createReasoner(encoder) : null;
@@ -659,11 +686,14 @@
       const winNote = meta.slidingWindowUsed
         ? `<div style="margin-top:6px;font-size:11.5px;color:var(--text-muted)">Задействовано скользящее окно контекста (${miniGpt.cfg.max_seq} ток.) · причина остановки: <code>${escHtml(meta.stoppedBy || "eos")}</code></div>`
         : "";
+      const guardNote = meta.guarded && meta.rawGptText
+        ? `<div class="gpt-guard-raw"><strong>🛡 Анти-бред сработал</strong> (${escHtml(meta.guardReason || "низкая связность")}) — сырой вывод Mini-GPT (440K) заменён на «${escHtml(meta.guardSource || "локальный ответ")}»:<br>${escHtml(meta.rawGptText.slice(0, 320))}${meta.rawGptText.length > 320 ? "…" : ""}</div>`
+        : "";
       return (
         `<div class="xray-panel" id="xray_${msgId}">` +
         `<div><div class="xray-title">Сгенерированные BPE-токены (нажмите на любой для Softmax Top-5)${truncNote}</div>` +
         `<div class="gpt-tokens">${toksHtml}</div>` +
-        `<div class="gpt-tok-detail" id="gptdet_${msgId}">${firstDetail}</div>${winNote}</div>` +
+        `<div class="gpt-tok-detail" id="gptdet_${msgId}">${firstDetail}</div>${winNote}${guardNote}</div>` +
         `</div>`
       );
     }
@@ -776,8 +806,10 @@
       } else if (msg.meta.kind === "tool") {
         badgeHtml = `<button class="xray-toggle" data-xray="${msg.id}"><span class="dot dot-tool"></span>${escHtml(msg.meta.tool)} · ${msg.meta.latencyMs.toFixed(1)} мс ▾</button>`;
       } else if (msg.meta.kind === "gpt") {
-        const lbl = `Mini-GPT · ${msg.meta.tokens} ток. · ${msg.meta.tokPerSec.toFixed(0)} ток/с`;
-        badgeHtml = `<button class="xray-toggle" data-xray="${msg.id}"><span class="dot dot-gpt"></span>${escHtml(lbl)} ▾</button>`;
+        const lbl = msg.meta.guarded
+          ? `🛡 Анти-бред → ${msg.meta.guardSource || "умный ответ"} · (${msg.meta.tokens} сырых ток.)`
+          : `Mini-GPT · ${msg.meta.tokens} ток. · ${msg.meta.tokPerSec.toFixed(0)} ток/с`;
+        badgeHtml = `<button class="xray-toggle" data-xray="${msg.id}"><span class="dot ${msg.meta.guarded ? "dot-api" : "dot-gpt"}"></span>${escHtml(lbl)} ▾</button>`;
       } else if (msg.meta.kind === "web_learn") {
         const bytesStr = webLearner ? webLearner.formatBytes(msg.meta.bytesRead || 0) : "";
         const lbl = msg.meta.mode === "search"
@@ -864,9 +896,10 @@
     let graphBarHtml = "";
     if (!msg.streaming && msg.meta && Array.isArray(msg.meta.usedNodes) && msg.meta.usedNodes.length > 1) {
       const gChips = msg.meta.usedNodes.slice(0, 6).map((u) => {
-        const isBridge = u.role === "bridge" || u.role === "neighbor";
+        const isBridge = u.role === "связь" || u.role === "bridge" || u.role === "neighbor";
         const pref = isBridge ? "🔗 " : "● ";
-        return `<button class="linked-topic-chip${isBridge ? " bridge" : ""}" data-ask="${escHtml("расскажи подробнее про " + u.title)}" title="Открыть тему в чате">${pref}${escHtml(u.title)} (${Math.round((u.score || 0) * 100)}%)</button>`;
+        const pct = typeof u.pct === "number" ? u.pct : Math.round((u.score || 0) * 100);
+        return `<button class="linked-topic-chip${isBridge ? " bridge" : ""}" data-ask="${escHtml("расскажи подробнее про " + u.title)}" title="Открыть тему в чате">${pref}${escHtml(u.title)} (${pct}%)</button>`;
       }).join("");
       graphBarHtml = `<div class="linked-topics-bar">${gChips}</div>`;
     }
@@ -1063,6 +1096,85 @@
     return /^(подробнее|расскажи подробнее|еще|а еще|пример|пример кода|дальше|дополни|more|details|example)$/.test(low);
   }
 
+  /**
+   * Shared helper (v2.5): Build system prompt combining user memory + local RAG facts,
+   * and run keyless/configured Free LLM API with live streaming & auto-failover.
+   */
+  function buildMemoryAndRagCfg(chat, queryText, baseCfg) {
+    const cfg = Object.assign({}, baseCfg || (freeApi ? freeApi.loadConfig() : {}));
+    const sysParts = [String(cfg.systemPrompt || (freeApi && freeApi.DEFAULT_SYSTEM_PROMPT) || "").trim()];
+    let ragInfo = { text: "", used: [] };
+
+    if (chatMemory) {
+      const memBlock = chatMemory.buildMemorySystemPrompt(chat, state.userMemory);
+      if (memBlock) sysParts.push(memBlock);
+    }
+    if (state.apiLocalRag && reasoner) {
+      try {
+        ragInfo = reasoner.buildRagContext(queryText, getMergedCustomKB(), getPredictOpts(), 4);
+        if (ragInfo && ragInfo.text) sysParts.push(ragInfo.text);
+      } catch (_) {}
+    }
+
+    // Ensure auto-failover across keyless providers when used seamlessly in Hybrid / GPT guard
+    cfg.systemPrompt = sysParts.filter(Boolean).join("\n\n");
+    return { effectiveCfg: cfg, ragInfo };
+  }
+
+  async function tryLiveFreeLlm(chat, queryText, opts) {
+    if (!state.internetEnabled || !freeApi) return null;
+    const o = opts || {};
+    const baseCfg = state.apiCfg || freeApi.loadConfig();
+    const prov = freeApi.getProvider(baseCfg.providerId);
+    const hasKey = Boolean(freeApi.getApiKey(prov.id));
+    // If current provider requires a key the user hasn't set, seamlessly start with keyless "kilo"
+    const runCfg = prov && prov.requiresKey && !hasKey
+      ? Object.assign({}, baseCfg, { providerId: "kilo", autoFailoverKeyless: true })
+      : Object.assign({}, baseCfg, { autoFailoverKeyless: true });
+
+    const { effectiveCfg, ragInfo } = buildMemoryAndRagCfg(chat, queryText, runCfg);
+    const payloadMsgs = freeApi.buildChatMessages(chat.messages, queryText, effectiveCfg);
+
+    try {
+      const res = await freeApi.chatComplete(payloadMsgs, {
+        cfg: runCfg,
+        abortCtrl: o.abortCtrl || state.abortCtrl,
+        onStatus: o.onStatus,
+        onDelta: o.onDelta,
+      });
+      if (res && res.ok && res.text && res.text.trim()) {
+        return { res, ragInfo };
+      }
+    } catch (err) {
+      if (err && err.message === "ABORTED") {
+        return { aborted: true, ragInfo };
+      }
+    }
+    return null;
+  }
+
+  function recordChatTurnMemory(chat, queryText, answerText, extra) {
+    if (!chatMemory || !chat) return;
+    const ex = extra || {};
+    const neural = window.IskraNeural || {};
+    const ents = Array.isArray(ex.entities)
+      ? ex.entities
+      : (typeof neural.extractFocusEntities === "function" ? neural.extractFocusEntities(queryText) : []);
+    const topics = [];
+    if (ex.title) topics.push({ label: ex.title, entity: ents[0] || "", entryId: ex.entryId || null });
+    for (const fe of ents) {
+      topics.push({ label: fe === "cpp" ? "C++" : (fe === "csharp" ? "C#" : (fe === "golang" ? "Go" : fe)), entity: fe, entryId: ex.entryId || null });
+    }
+    chatMemory.recordTurn(chat, {
+      query: queryText,
+      answer: answerText,
+      entryId: ex.entryId || null,
+      intent: ex.intent || "",
+      entities: ents,
+      topics,
+    });
+  }
+
   async function sendMessage(rawText) {
     const text = String(rawText !== undefined ? rawText : inputBox.value).trim();
     if (!text || state.generating) return;
@@ -1112,11 +1224,44 @@
 
     const botMsgId = "m_" + Date.now() + "_b";
 
+    // v2.5 Auto-extract personal facts into persistent user memory across ALL modes!
+    const memExtract = chatMemory
+      ? chatMemory.extractAndStoreFacts(text, chat, state.userMemory)
+      : { added: [], pureStatement: false, changed: false };
+    if (memExtract.changed) {
+      saveUserMemory();
+    }
+
     // --- Slash commands: /Learn_how, /learn, /read, /web, /search ---
     const webCmd = webLearner ? webLearner.parseLearnCommand(text) : null;
     if (webCmd) {
       await handleWebLearnCommand(webCmd, text, chat, botMsgId);
       return;
+    }
+
+    // --- Direct meta-memory queries (/memory, "что ты обо мне помнишь?", "о чём мы говорили?", etc.) ---
+    if (chatMemory) {
+      const memAns = chatMemory.answerMemoryQuery(text, chat, state.userMemory);
+      if (memAns && memAns.handled) {
+        if (memAns.clearGlobal) {
+          state.userMemory = chatMemory.emptyGlobalMemory();
+          state.userName = "";
+          lsSet(STORAGE_KEYS.userName, "");
+          saveUserMemory();
+        }
+        const botMsg = {
+          id: botMsgId,
+          role: "bot",
+          text: memAns.text,
+          sourceQuery: text,
+          meta: { kind: "tool", tool: "🧠 Память чата", latencyMs: 0.4 },
+        };
+        chat.messages.push(botMsg);
+        chatContainer.appendChild(createMessageEl(botMsg));
+        saveChats();
+        scrollToBottom();
+        return;
+      }
     }
 
     // --- Mode: External Free LLM API (OpenAI-compatible) ---
@@ -1179,20 +1324,7 @@
       chatContainer.appendChild(el);
       scrollToBottom();
 
-      let ragInfo = { text: "", used: [] };
-      let effectiveCfg = cfg;
-      if (state.apiLocalRag && reasoner) {
-        try {
-          ragInfo = reasoner.buildRagContext(text, getMergedCustomKB(), getPredictOpts(), 4);
-          if (ragInfo && ragInfo.text) {
-            const baseSys = (cfg.systemPrompt || freeApi.DEFAULT_SYSTEM_PROMPT || "").trim();
-            effectiveCfg = Object.assign({}, cfg, {
-              systemPrompt: `${baseSys}\n\n${ragInfo.text}`,
-            });
-          }
-        } catch (_) {}
-      }
-
+      const { effectiveCfg, ragInfo } = buildMemoryAndRagCfg(chat, text, cfg);
       const payloadMsgs = freeApi.buildChatMessages(chat.messages, text, effectiveCfg);
       let liveRenderedAt = 0;
       let partialText = "";
@@ -1260,6 +1392,7 @@
           usedFailover: Boolean(res.usedFailover),
           triedErrors: res.triedErrors || [],
         };
+        recordChatTurnMemory(chat, text, res.text, { intent: "api" });
       } else {
         const errList = (res && Array.isArray(res.triedErrors) && res.triedErrors.length > 1)
           ? "\n\n**Попытки:**\n" + res.triedErrors.map((e) => `- ${e}`).join("\n")
@@ -1282,7 +1415,7 @@
       return;
     }
 
-    // --- Mode: Mini-GPT Autoregressive Transformer ---
+    // --- Mode: Mini-GPT Autoregressive Transformer (with v2.5 Rebrand + Anti-Gibberish Guard!) ---
     if (state.mode === "gpt") {
       state.generating = true;
       state.abortCtrl = { aborted: false };
@@ -1301,7 +1434,9 @@
       chatContainer.appendChild(el);
       scrollToBottom();
 
+      const guardOn = state.gptOpts.guardEnabled !== false;
       const maxLimit = Math.max(8, Math.min(10000, Math.round(Number(state.gptOpts.maxTokens) || 10000)));
+      // When anti-gibberish guard is ON & user left Temp high or huge maxTokens, cap initial check gracefully if output breaks
       const res = await miniGpt.generateStream(
         text,
         state.gptOpts,
@@ -1309,7 +1444,6 @@
           botMsg.text = soFar;
           const body = el.querySelector(".md-body");
           if (body) {
-            // Fast plain-text DOM update for long multi-thousand-token streams; full Markdown on finish
             if (tokCount > 140) {
               body.innerHTML =
                 `<div style="white-space:pre-wrap;word-break:break-word">${escHtml(soFar)}<span class="cursor-blink"></span></div>` +
@@ -1318,15 +1452,109 @@
               body.innerHTML = `${renderMarkdown(soFar)}<span class="cursor-blink"></span>`;
             }
           }
-          // Only auto-scroll if user is already near the bottom
+          // Fast early-stop when Anti-Gibberish guard catches obvious BPE chaos so user doesn't wait 10k tokens!
+          if (guardOn && tokCount >= 28 && tokCount % 12 === 0 && window.IskraNeural && window.IskraNeural.assessGptCoherence) {
+            const chk = window.IskraNeural.assessGptCoherence(soFar, { temperature: state.gptOpts.temperature });
+            if (chk.score < 0.36 && state.abortCtrl) {
+              state.abortCtrl._guardTripped = true;
+              state.abortCtrl.aborted = true;
+            }
+          }
           const distFromBottom = chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight;
           if (distFromBottom < 140) scrollToBottom();
         },
         state.abortCtrl
       );
 
+      const wasUserAbort = Boolean(state.abortCtrl && state.abortCtrl.aborted && !state.abortCtrl._guardTripped);
+      const coh = res.coherence || { ok: Boolean(res.text), score: res.text ? 0.8 : 0, reasons: [] };
+      const smalltalkHit = chatMemory ? chatMemory.matchSmalltalk(text, chat, state.userMemory) : null;
+      const shouldRescue = guardOn && !wasUserAbort && (
+        Boolean(state.abortCtrl && state.abortCtrl._guardTripped) ||
+        !coh.ok ||
+        !res.text ||
+        (smalltalkHit && smalltalkHit.intent !== "identity")
+      );
+
+      let finalText = res.text || "*(Пустая генерация — снизьте Temp до ~0.50 или переключитесь в «Гибрид».)*";
+      let guarded = false;
+      let guardSource = "";
+      let guardReason = coh.reasons && coh.reasons.length ? coh.reasons.slice(0, 3).join(", ") : "низкая связность";
+
+      if (shouldRescue) {
+        const rawDraft = res.text || "";
+        // Reset abortCtrl for optional seamless live LLM rescue
+        state.abortCtrl = { aborted: false };
+        let rescued = false;
+
+        if (state.internetEnabled && freeApi && !(smalltalkHit && smalltalkHit.intent === "identity")) {
+          const body = el.querySelector(".md-body");
+          if (body) body.innerHTML = `<p><em>🛡 Mini-GPT выдал шум — переключаюсь на живой ИИ…</em><span class="cursor-blink"></span></p>`;
+          let liveAt = 0;
+          const live = await tryLiveFreeLlm(chat, text, {
+            abortCtrl: state.abortCtrl,
+            onDelta: (soFar) => {
+              const now = Date.now();
+              if (now - liveAt < 70) return;
+              liveAt = now;
+              if (body) body.innerHTML = `${renderMarkdown(soFar)}<span class="cursor-blink"></span>`;
+            },
+          });
+          if (live && live.res && live.res.ok) {
+            finalText = live.res.text;
+            guarded = true;
+            guardSource = live.res.providerName || "Живой ИИ";
+            rescued = true;
+          }
+        }
+
+        if (!rescued && memExtract.pureStatement) {
+          finalText = `Запомнил! ${memExtract.added.join(", ")}. *(Проверить память: \`/memory\`.)*`;
+          guarded = true;
+          guardSource = "🧠 Память";
+          rescued = true;
+        }
+        if (!rescued && smalltalkHit) {
+          finalText = smalltalkHit.text;
+          guarded = true;
+          guardSource = "Локальный диалог";
+          rescued = true;
+        }
+        if (!rescued && reasoner) {
+          const fu = chatMemory ? chatMemory.resolveFollowUp(text, chat) : { resolvedQuery: text, note: "" };
+          const rr = reasoner.reason(fu.resolvedQuery, getMergedCustomKB(), getPredictOpts(), {
+            enableReasoning: state.reasoningEnabled,
+            memoryNote: fu.note,
+          });
+          if (rr && rr.mode === "reasoned" && rr.answer) {
+            finalText = rr.answer;
+            guarded = true;
+            guardSource = "Граф знаний";
+            rescued = true;
+          } else if (rr && rr.pred && rr.pred.best && rr.pred.tier !== "low") {
+            finalText = rr.pred.best.answer;
+            guarded = true;
+            guardSource = "Bi-Encoder";
+            rescued = true;
+          }
+        }
+        if (!rescued) {
+          const miss = (window.IskraNeural && window.IskraNeural.extractFocusEntities(text)) || [];
+          finalText =
+            (miss.length
+              ? `Локальная Mini-GPT (440K) ещё не знает тему **«${miss.join(", ")}»** и при \`Temp=${state.gptOpts.temperature.toFixed(2)}\` начала выдавать бессвязные токены.\n\n`
+              : `Локальная Mini-GPT (440K) выдала бессвязный набор токенов (\`Temp=${state.gptOpts.temperature.toFixed(2)}\`, сработал **🛡 Анти-бред**).\n\n`) +
+            `- Рекомендуется **Temp 0.35–0.65** или режим **«Гибрид»**\n` +
+            `- Включите **«Сеть»**, чтобы автоматически получать связные ответы через бесплатный живой ИИ\n` +
+            `- Сырой вывод Mini-GPT можно посмотреть в X-Ray (кнопка ниже) или отключить галочку **🛡 Анти-бред**.`;
+          guarded = true;
+          guardSource = "Защита (офлайн)";
+        }
+        res._rawGptText = rawDraft;
+      }
+
       botMsg.streaming = false;
-      botMsg.text = res.text || "*(Пустая генерация — попробуйте снизить температуру или переключиться в режим «Гибрид».)*";
+      botMsg.text = finalText;
       botMsg.meta = {
         kind: "gpt",
         tokens: res.tokens,
@@ -1335,8 +1563,13 @@
         trace: res.trace,
         traceTruncated: Boolean(res.traceTruncated),
         slidingWindowUsed: Boolean(res.slidingWindowUsed),
-        stoppedBy: res.stoppedBy || "eos",
+        stoppedBy: guarded ? "anti_gibberish" : (res.stoppedBy || "eos"),
+        guarded,
+        guardSource,
+        guardReason,
+        rawGptText: guarded ? (res._rawGptText || res.text || "") : "",
       };
+      recordChatTurnMemory(chat, text, finalText, { intent: "gpt" });
 
       const freshEl = createMessageEl(botMsg);
       el.replaceWith(freshEl);
@@ -1349,7 +1582,7 @@
       return;
     }
 
-    // --- Mode: Hybrid (Local Tools -> Follow-up -> Semantic Bi-Encoder) ---
+    // --- Mode: Smart Hybrid (Local Tools -> Memory -> Follow-up -> Live LLM for open/unknown -> Bi-Encoder Graph -> Auto Web Learn!) ---
     const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
     const toolRes = window.IskraTools.runLocalTool(text, { userName: state.userName });
 
@@ -1358,11 +1591,15 @@
       if (toolRes.action === "set_name") {
         state.userName = toolRes.userName;
         lsSet(STORAGE_KEYS.userName, state.userName);
+        if (state.userMemory) {
+          state.userMemory.name = toolRes.userName;
+          saveUserMemory();
+        }
       } else if (toolRes.action === "teach") {
         const saved = addCustomKnowledge([toolRes.question], toolRes.teachAnswer);
         const l0 = saved.losses[0], l1 = saved.losses[saved.losses.length - 1];
         answer =
-          `Готово! Я обучилась и запомнила локально:\n\n` +
+          `Готово! Я обучился и запомнил локально:\n\n` +
           `- **Вопрос:** ${toolRes.question}\n` +
           `- **Ответ:** ${toolRes.teachAnswer}\n` +
           (saved.usedNeural ? `- **Дообучение (28 шагов Adam):** loss \`${l0} → ${l1}\`` : `- Сохранено с подсловным индексом для новых слов.`);
@@ -1378,13 +1615,42 @@
       };
       chat.messages.push(botMsg);
       chatContainer.appendChild(createMessageEl(botMsg));
+      recordChatTurnMemory(chat, text, answer, { intent: "tool" });
       saveChats();
       scrollToBottom();
       return;
     }
 
-    // Context follow-up check ("подробнее", "ещё", "пример") — works for base KB (with cloud overrides), cloud KB, and local customKB!
-    if (chat.lastEntryId && isFollowupQuery(text)) {
+    // Pure personal statement ("я учу python и делаю бота", "мне 19 лет", "запомни что я люблю rust")
+    if (memExtract.pureStatement && memExtract.added.length > 0) {
+      const latencyMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+      const nm = state.userMemory && state.userMemory.name ? `, **${state.userMemory.name}**` : "";
+      const answer =
+        `Запомнил${nm}! 🧠\n\n` +
+        memExtract.added.map((a) => `- ${a}`).join("\n") +
+        `\n\n*Эта информация сохранена в IndexedDB и учитывается во всех следующих сообщениях и при работе с живым ИИ. Напишите \`/memory\`, чтобы посмотреть или очистить память.*`;
+      const botMsg = {
+        id: botMsgId,
+        role: "bot",
+        text: answer,
+        sourceQuery: text,
+        meta: { kind: "tool", tool: "🧠 Память чата", latencyMs },
+      };
+      chat.messages.push(botMsg);
+      chatContainer.appendChild(createMessageEl(botMsg));
+      saveChats();
+      scrollToBottom();
+      return;
+    }
+
+    // Resolve pronouns / elliptical follow-ups using active topic stack!
+    const followInfo = chatMemory
+      ? chatMemory.resolveFollowUp(text, chat)
+      : { resolvedQuery: text, usedMemory: false, note: "", action: null };
+    const effectiveQuery = followInfo.resolvedQuery || text;
+
+    // Context follow-up: "подробнее" / "ещё" from saved KB entry
+    if (chat.lastEntryId && (followInfo.action === "followup" || isFollowupQuery(text))) {
       const ov = state.cloudDb && state.cloudDb.overrides && state.cloudDb.overrides[chat.lastEntryId];
       const basePrev = encoder.kbById.get(chat.lastEntryId);
       const prev =
@@ -1407,27 +1673,283 @@
         };
         chat.messages.push(botMsg);
         chatContainer.appendChild(createMessageEl(botMsg));
+        recordChatTurnMemory(chat, text, prev.followup, { title: prev.title, entryId: prev.id, intent: "followup" });
         saveChats();
         scrollToBottom();
         return;
       }
     }
 
-    // Real Neural Bi-Encoder + v2.4 Multi-Hop Semantic Graph Reasoner (base 194 + GitHub cloud DB + unlimited local DB)!
+    // Offline-capable "объясни проще / короче" on last bot answer
+    if (followInfo.action === "simplify" && !state.internetEnabled && chatMemory) {
+      const cm = chatMemory.ensureChatMemory(chat);
+      const simp = chatMemory.simplifyLastAnswer(cm.lastAnswer, followInfo.topicLabel);
+      if (simp) {
+        const latencyMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+        const botMsg = {
+          id: botMsgId,
+          role: "bot",
+          text: simp,
+          sourceQuery: text,
+          meta: { kind: "tool", tool: "🧠 Память (кратко)", latencyMs },
+        };
+        chat.messages.push(botMsg);
+        chatContainer.appendChild(createMessageEl(botMsg));
+        saveChats();
+        scrollToBottom();
+        return;
+      }
+    }
+
+    // Casual Russian slang / reactions / smalltalk (instant offline, or natural Free LLM online when appropriate)
+    const smalltalk = chatMemory ? chatMemory.matchSmalltalk(text, chat, state.userMemory) : null;
+    if (smalltalk && (smalltalk.intent === "identity" || smalltalk.intent === "reaction_ok" || smalltalk.intent === "reaction_laugh" || !state.internetEnabled)) {
+      const latencyMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+      const botMsg = {
+        id: botMsgId,
+        role: "bot",
+        text: smalltalk.text,
+        sourceQuery: text,
+        meta: { kind: "tool", tool: "💬 Диалог", latencyMs },
+      };
+      chat.messages.push(botMsg);
+      chatContainer.appendChild(createMessageEl(botMsg));
+      saveChats();
+      scrollToBottom();
+      return;
+    }
+
+    // Helper for streaming a Live Free LLM response seamlessly right inside Hybrid mode!
+    const runHybridLiveLlm = async (statusLabel, queryForRag) => {
+      if (!state.internetEnabled || !freeApi) return false;
+      state.generating = true;
+      state.abortCtrl = { aborted: false };
+      syncSendBtn();
+
+      const botMsg = {
+        id: botMsgId,
+        role: "bot",
+        text: `*(${statusLabel})*`,
+        sourceQuery: text,
+        streaming: true,
+        meta: null,
+      };
+      chat.messages.push(botMsg);
+      const el = createMessageEl(botMsg);
+      chatContainer.appendChild(el);
+      scrollToBottom();
+
+      let liveAt = 0;
+      let partial = "";
+      const live = await tryLiveFreeLlm(chat, queryForRag || text, {
+        abortCtrl: state.abortCtrl,
+        onStatus: (st) => {
+          const body = el.querySelector(".md-body");
+          if (body && !partial) body.innerHTML = `<p><em>${escHtml(st)}</em><span class="cursor-blink"></span></p>`;
+        },
+        onDelta: (soFar) => {
+          partial = soFar;
+          const now = Date.now();
+          if (now - liveAt < 65) return;
+          liveAt = now;
+          botMsg.text = soFar;
+          const body = el.querySelector(".md-body");
+          if (body) body.innerHTML = `${renderMarkdown(soFar)}<span class="cursor-blink"></span>`;
+          const distFromBottom = chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight;
+          if (distFromBottom < 160) scrollToBottom();
+        },
+      });
+
+      if (live && live.aborted) {
+        botMsg.streaming = false;
+        botMsg.text = partial || "*(Запрос остановлен пользователем.)*";
+        botMsg.meta = { kind: "api", providerName: "Живой ИИ", resolvedModel: "hybrid", elapsedMs: 0, aborted: true, ragUsed: [] };
+        el.replaceWith(createMessageEl(botMsg));
+        state.generating = false;
+        state.abortCtrl = null;
+        syncSendBtn();
+        saveChats();
+        scrollToBottom();
+        return true;
+      }
+
+      if (live && live.res && live.res.ok) {
+        botMsg.streaming = false;
+        botMsg.text = live.res.text;
+        botMsg.meta = {
+          kind: "api",
+          providerId: live.res.providerId,
+          providerName: `Гибрид · ${live.res.providerName || "ИИ"}`,
+          requestedModel: live.res.requestedModel,
+          resolvedModel: live.res.resolvedModel,
+          usage: live.res.usage,
+          elapsedMs: live.res.elapsedMs,
+          reasoning: live.res.reasoning || "",
+          ragUsed: live.ragInfo && live.ragInfo.used ? live.ragInfo.used : [],
+          usedFailover: Boolean(live.res.usedFailover),
+          triedErrors: live.res.triedErrors || [],
+        };
+        el.replaceWith(createMessageEl(botMsg));
+        recordChatTurnMemory(chat, effectiveQuery, live.res.text, { intent: "hybrid_llm" });
+        state.generating = false;
+        state.abortCtrl = null;
+        syncSendBtn();
+        saveChats();
+        scrollToBottom();
+        return true;
+      }
+
+      // Remove placeholder so caller can fall back cleanly to web research / local KB!
+      const idx = chat.messages.findIndex((m) => m.id === botMsgId);
+      if (idx >= 0) chat.messages.splice(idx, 1);
+      el.remove();
+      state.generating = false;
+      state.abortCtrl = null;
+      syncSendBtn();
+      return false;
+    };
+
+    // Open-ended / creative / code-writing / simplify / live smalltalk -> seamless Free LLM with full chat memory + local RAG!
+    const wantsOpenLlm = state.internetEnabled && freeApi && (
+      (chatMemory && chatMemory.needsOpenGeneration(text)) ||
+      followInfo.action === "simplify" ||
+      (followInfo.action === "example") ||
+      (smalltalk && (smalltalk.intent === "reaction_oops" || smalltalk.intent === "smalltalk"))
+    );
+    if (wantsOpenLlm) {
+      const ok = await runHybridLiveLlm("Думаю с учётом памяти чата и вашей базы знаний…", effectiveQuery);
+      if (ok) return;
+      if (smalltalk) {
+        const botMsg = {
+          id: botMsgId,
+          role: "bot",
+          text: smalltalk.text,
+          sourceQuery: text,
+          meta: { kind: "tool", tool: "💬 Диалог", latencyMs: (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0 },
+        };
+        chat.messages.push(botMsg);
+        chatContainer.appendChild(createMessageEl(botMsg));
+        saveChats();
+        scrollToBottom();
+        return;
+      }
+      if (followInfo.action === "simplify" && chatMemory) {
+        const simp = chatMemory.simplifyLastAnswer(chatMemory.ensureChatMemory(chat).lastAnswer, followInfo.topicLabel);
+        if (simp) {
+          const botMsg = { id: botMsgId, role: "bot", text: simp, sourceQuery: text, meta: { kind: "tool", tool: "🧠 Память (кратко)", latencyMs: 1 } };
+          chat.messages.push(botMsg);
+          chatContainer.appendChild(createMessageEl(botMsg));
+          saveChats();
+          scrollToBottom();
+          return;
+        }
+      }
+    }
+
+    // Real Neural Bi-Encoder + v2.5 Entity-Guarded Multi-Hop Semantic Graph Reasoner!
     const mergedKB = getMergedCustomKB();
     const predOpts = getPredictOpts();
     let reasonedRes = null;
     if (reasoner) {
       try {
-        reasonedRes = reasoner.reason(text, mergedKB, predOpts, {
+        reasonedRes = reasoner.reason(effectiveQuery, mergedKB, predOpts, {
           enableReasoning: state.reasoningEnabled,
+          memoryNote: followInfo.usedMemory ? followInfo.note : "",
         });
       } catch (_) {
         reasonedRes = null;
       }
     }
 
-    const pred = (reasonedRes && reasonedRes.pred) || encoder.predict(text, mergedKB, predOpts);
+    const pred = (reasonedRes && reasonedRes.pred) || encoder.predict(effectiveQuery, mergedKB, predOpts);
+    const missingEnts = (reasonedRes && reasonedRes.missingEntities) || pred.missingEntities || [];
+    const isLowConfidence = (reasonedRes && reasonedRes.mode === "low") || pred.tier === "low" || !pred.best;
+
+    // Unknown / missing-entity query while online -> 1) Free LLM with RAG + memory -> 2) Live Web Research + Adam learn!
+    if (isLowConfidence && state.internetEnabled) {
+      const okLlm = await runHybridLiveLlm(
+        missingEnts.length
+          ? `Темы «${missingEnts.join(", ")}» нет в локальной базе — спрашиваю живой ИИ…`
+          : "Ищу точный ответ через живой ИИ + память чата…",
+        effectiveQuery
+      );
+      if (okLlm) return;
+
+      // Secondary online fallback: live auto-learn right from Wikipedia / GitHub / PyPI / npm / StackOverflow!
+      if (webLearner && typeof webLearner.researchItem === "function") {
+        const lookupTopic = missingEnts.length
+          ? missingEnts.map((e) => (e === "cpp" ? "C++" : (e === "csharp" ? "C#" : (e === "golang" ? "Go язык программирования" : e)))).join(" ")
+          : effectiveQuery.replace(/^(?:а\s+)?(?:ты\s+)?(?:знаешь|слышал|расскажи|объясни)(?:\s+ли)?(?:\s+ты)?(?:\s+(?:про|о|что такое))?\s+/i, "").trim();
+        if (lookupTopic && lookupTopic.length >= 2) {
+          state.generating = true;
+          state.abortCtrl = { aborted: false };
+          syncSendBtn();
+          const botMsg = {
+            id: botMsgId,
+            role: "bot",
+            text: `*(🌐 Изучаю «${lookupTopic}» в интернете и сохраняю в базу…)*`,
+            sourceQuery: text,
+            streaming: true,
+            meta: null,
+          };
+          chat.messages.push(botMsg);
+          const el = createMessageEl(botMsg);
+          chatContainer.appendChild(el);
+          scrollToBottom();
+          const wt0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+          let webDone = false;
+          try {
+            const wRes = await webLearner.researchItem({ type: "topic", query: lookupTopic }, { abortCtrl: state.abortCtrl });
+            if (wRes && wRes.ok && wRes.data) {
+              const d = wRes.data;
+              const saved = addCustomKnowledge(d.questions, d.answer, {
+                title: d.title,
+                followup: d.followup,
+                keywords: d.keywords,
+                sources: d.sources,
+                learnedFromWeb: true,
+                steps: 28,
+              });
+              invalidateReasoner();
+              if (customCountBadge) customCountBadge.textContent = String(state.customKB.length);
+              botMsg.streaming = false;
+              const isKnowQ = /^(?:а\s+)?(?:ты\s+)?(?:знаешь|знаеш|слышал)/i.test(text);
+              botMsg.text =
+                (isKnowQ ? `**Да! Только что изучил «${d.title}» в интернете и запомнил навсегда:**\n\n` : "") +
+                d.answer;
+              botMsg.hasFollowup = Boolean(d.followup);
+              if (saved && saved.entry) chat.lastEntryId = saved.entry.id;
+              botMsg.meta = {
+                kind: "web_learn",
+                mode: "learn",
+                learned: 1,
+                total: 1,
+                bytesRead: wRes.bytesRead || 0,
+                elapsedMs: (typeof performance !== "undefined" ? performance.now() : Date.now()) - wt0,
+                items: [{ query: lookupTopic, ok: true, providers: (d.providersUsed || []).join(", ") || "Web", lossText: "28 шагов Adam" }],
+              };
+              el.replaceWith(createMessageEl(botMsg));
+              recordChatTurnMemory(chat, effectiveQuery, d.answer, { title: d.title, entryId: saved && saved.entry ? saved.entry.id : null, intent: "web_auto" });
+              webDone = true;
+            }
+          } catch (_) {}
+          if (!webDone) {
+            const idx = chat.messages.findIndex((m) => m.id === botMsgId);
+            if (idx >= 0) chat.messages.splice(idx, 1);
+            el.remove();
+          }
+          state.generating = false;
+          state.abortCtrl = null;
+          syncSendBtn();
+          if (webDone) {
+            saveChats();
+            scrollToBottom();
+            return;
+          }
+        }
+      }
+    }
+
     let replyText = "";
     let related = [];
     let hasFollowup = false;
@@ -1435,6 +1957,8 @@
     let confVal = pred.confidence;
     let tierVal = pred.tier;
     let latencyVal = pred.latencyMs;
+    let chosenTitle = "";
+    let chosenEntryId = null;
 
     if (reasonedRes && reasonedRes.mode === "reasoned" && reasonedRes.answer) {
       isReasoned = true;
@@ -1444,23 +1968,32 @@
       confVal = reasonedRes.confidence;
       tierVal = reasonedRes.tier;
       latencyVal = reasonedRes.latencyMs;
-      if (reasonedRes.primaryEntryId) chat.lastEntryId = reasonedRes.primaryEntryId;
-    } else if (pred.tier === "low" || !pred.best) {
+      if (reasonedRes.primaryEntryId) {
+        chat.lastEntryId = reasonedRes.primaryEntryId;
+        chosenEntryId = reasonedRes.primaryEntryId;
+      }
+      if (reasonedRes.usedNodes && reasonedRes.usedNodes[0]) chosenTitle = reasonedRes.usedNodes[0].title;
+    } else if (isLowConfidence) {
       const queuedAuto = Boolean(autoLearner && autoLearner.getSnapshot().cfg.useMissed && autoLearner.enqueueMissed(text));
       const suggestions = (pred.topMatches || [])
-        .filter((m) => m.score >= 0.22)
+        .filter((m) => m.score >= 0.25 && m._entityMatch !== "rival")
         .slice(0, 3)
         .map((m) => m.id)
         .filter((id) => encoder.kbById.has(id));
       related = suggestions;
-      replyText =
-        `Я пока не знаю точного ответа на этот вопрос (уверенность **${Math.round(pred.confidence * 100)}%**, ниже порога **${Math.round(pred.thresholds.low * 100)}%**).\n\n` +
-        `Чтобы я не выдумывала ответ, вы можете:\n` +
-        `- Нажать **«🌐 Изучить в интернете»** ниже (или отправить \`/Learn_how\` со списком тем) — я сама скачаю, прочитаю и запомню навсегда\n` +
-        `- Или научить вручную: \`запомни: ${text} = ваш ответ\`` +
-        (queuedAuto && state.internetEnabled && autoSnap && autoSnap.cfg.enabled
-          ? `\n\n*🧠 Вопрос также добавлен в очередь **фонового авто-обучения** — скоро я сама изучу его в сети.*`
-          : "");
+      const prettyMiss = missingEnts.map((e) => (e === "cpp" ? "C++" : (e === "csharp" ? "C#" : (e === "golang" ? "Go" : e))));
+      replyText = prettyMiss.length
+        ? `В локальной базе знаний пока нет записи про **${prettyMiss.join(", ")}** *(специально не подменяю другой темой)*.\n\n` +
+          `- ${state.internetEnabled ? "Нажмите **«🌐 Изучить в интернете»** ниже, чтобы скачать и запомнить офлайн" : "Включите **«Сеть»** — тогда я сразу отвечу через живой ИИ и изучу тему в интернете"}\n` +
+          `- Или обучите вручную: \`запомни: что такое ${prettyMiss[0]} = ваш ответ\``
+        : `Я пока не знаю точного ответа на этот вопрос в офлайн-базе (уверенность **${Math.round(pred.confidence * 100)}%**, порог **${Math.round(pred.thresholds.low * 100)}%**).\n\n` +
+          `Чтобы не выдумывать:\n` +
+          `- ${state.internetEnabled ? "Нажмите **«🌐 Изучить в интернете»** ниже (или \`/Learn_how\` со списком тем)" : "Включите **«Сеть»** — для свободных вопросов подключится живой ИИ и поиск"}\n` +
+          `- Или научите вручную: \`запомни: ${text} = ваш ответ\``;
+      if (queuedAuto && state.internetEnabled && autoSnap && autoSnap.cfg.enabled) {
+        replyText += `\n\n*🧠 Вопрос добавлен в очередь **фонового авто-обучения** — скоро я сам изучу его в сети.*`;
+      }
+      tierVal = "low";
     } else {
       replyText = pred.best.answer;
       if (pred.best.id === "greet_hello" && state.userName) {
@@ -1469,6 +2002,8 @@
       related = pred.best.related || [];
       hasFollowup = Boolean(pred.best.followup);
       chat.lastEntryId = pred.best.id;
+      chosenEntryId = pred.best.id;
+      chosenTitle = pred.best.title;
     }
 
     const botMsg = {
@@ -1478,6 +2013,7 @@
       sourceQuery: text,
       related,
       hasFollowup,
+      retryWithNet: isLowConfidence && !state.internetEnabled ? text : undefined,
       meta: {
         kind: "encoder",
         confidence: confVal,
@@ -1490,7 +2026,7 @@
         latencyMs: latencyVal,
         reasoned: isReasoned,
         intentLabel: isReasoned ? reasonedRes.intentLabel : "",
-        thoughtSteps: isReasoned ? reasonedRes.thoughtSteps : [],
+        thoughtSteps: isReasoned ? reasonedRes.thoughtSteps : (reasonedRes && reasonedRes.thoughtSteps ? reasonedRes.thoughtSteps : []),
         usedNodes: isReasoned ? reasonedRes.usedNodes : [],
         linksFound: isReasoned ? reasonedRes.linksFound : [],
         graphStats: isReasoned ? reasonedRes.graphStats : null,
@@ -1498,6 +2034,9 @@
     };
     chat.messages.push(botMsg);
     chatContainer.appendChild(createMessageEl(botMsg));
+    if (!isLowConfidence) {
+      recordChatTurnMemory(chat, effectiveQuery, replyText, { title: chosenTitle, entryId: chosenEntryId, intent: isReasoned ? reasonedRes.intent : "encoder" });
+    }
     saveChats();
     scrollToBottom();
   }
@@ -2153,7 +2692,14 @@
       lsSet(STORAGE_KEYS.gptOpts, state.gptOpts);
     });
   };
+  const gptTempWarn = document.getElementById("gptTempWarn");
+  const syncTempWarn = () => {
+    if (gptTempWarn) gptTempWarn.style.display = state.gptOpts.temperature > 0.95 ? "" : "none";
+  };
   bindSlider("ctrlTemp", "valTemp", "temperature", (v) => v.toFixed(2));
+  const ctrlTempEl = document.getElementById("ctrlTemp");
+  if (ctrlTempEl) ctrlTempEl.addEventListener("input", syncTempWarn);
+  syncTempWarn();
   bindSlider("ctrlTopK", "valTopK", "topK", (v) => String(Math.round(v)));
   bindSlider("ctrlTopP", "valTopP", "topP", (v) => v.toFixed(2));
 
@@ -2174,6 +2720,16 @@
   if (numMaxTok) {
     numMaxTok.value = state.gptOpts.maxTokens;
     numMaxTok.addEventListener("change", () => syncMaxTok(numMaxTok.value));
+  }
+
+  const chkGptGuard = document.getElementById("chkGptGuard");
+  if (chkGptGuard) {
+    chkGptGuard.checked = state.gptOpts.guardEnabled !== false;
+    chkGptGuard.addEventListener("change", () => {
+      state.gptOpts.guardEnabled = chkGptGuard.checked;
+      lsSet(STORAGE_KEYS.gptOpts, state.gptOpts);
+      showToast(chkGptGuard.checked ? "🛡 Анти-бред включён" : "Сырой режим Mini-GPT (440K)");
+    });
   }
 
   const chkIgnoreEos = document.getElementById("chkIgnoreEos");
@@ -2198,7 +2754,9 @@
       document.getElementById("valTopP").textContent = state.gptOpts.topP.toFixed(2);
       syncMaxTok(state.gptOpts.maxTokens);
       if (chkIgnoreEos) chkIgnoreEos.checked = false;
-      showToast("Настройки Mini-GPT сброшены (до 10 000 ток.)");
+      if (chkGptGuard) chkGptGuard.checked = true;
+      syncTempWarn();
+      showToast("Mini-GPT сброшен (Temp 0.50 · 🛡 Анти-бред вкл.)");
     });
   }
 
@@ -3237,12 +3795,23 @@
       try {
         await unlimitedDB.openDb();
         dbQuotaCache.persistent = await unlimitedDB.requestPersistence();
-        const [kbMig, cloudMig, chatsMig, triedMig] = await Promise.all([
+        const [kbMig, cloudMig, chatsMig, triedMig, memMig] = await Promise.all([
           unlimitedDB.loadWithMigration(STORAGE_KEYS.customKB, STORAGE_KEYS.customKB, []),
           unlimitedDB.loadWithMigration(STORAGE_KEYS.cloudKB, STORAGE_KEYS.cloudKB, null),
           unlimitedDB.loadWithMigration(STORAGE_KEYS.chats, STORAGE_KEYS.chats, []),
           unlimitedDB.loadWithMigration(STORAGE_KEYS.autoTried, STORAGE_KEYS.autoTried, []),
+          unlimitedDB.loadWithMigration(STORAGE_KEYS.userMemory, STORAGE_KEYS.userMemory, null),
         ]);
+        if (chatMemory && memMig && typeof memMig === "object") {
+          const idbMem = chatMemory.ensureGlobalMemory(memMig);
+          if ((idbMem.updatedAt || 0) >= ((state.userMemory && state.userMemory.updatedAt) || 0)) {
+            state.userMemory = idbMem;
+            if (idbMem.name && !state.userName) {
+              state.userName = idbMem.name;
+              lsSet(STORAGE_KEYS.userName, state.userName);
+            }
+          }
+        }
         if (Array.isArray(kbMig) && kbMig.length > 0) {
           const byId = new Map();
           for (const e of state.customKB) if (e && e.id) byId.set(e.id, e);

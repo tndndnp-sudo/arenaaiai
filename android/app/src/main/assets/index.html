@@ -23,7 +23,7 @@
           </div>
           <div>
             <div class="brand-name">illsuion gpt</div>
-            <div class="brand-sub" id="brandSub">v2.4 · ∞ Память + Граф</div>
+            <div class="brand-sub" id="brandSub">v2.5 · Память + Живой ИИ</div>
           </div>
         </div>
         <button id="btnCloseSidebar" class="icon-btn" title="Скрыть меню" aria-label="Скрыть меню">
@@ -193,23 +193,23 @@
               <div class="ctrl-item">
                 <div class="ctrl-head">
                   <label for="ctrlTemp">Temp</label>
-                  <span id="valTemp">0.25</span>
+                  <span id="valTemp">0.50</span>
                 </div>
-                <input id="ctrlTemp" type="range" min="0.05" max="1.4" step="0.05" value="0.25">
+                <input id="ctrlTemp" type="range" min="0.05" max="1.4" step="0.05" value="0.50">
               </div>
               <div class="ctrl-item">
                 <div class="ctrl-head">
                   <label for="ctrlTopK">Top-K</label>
-                  <span id="valTopK">10</span>
+                  <span id="valTopK">16</span>
                 </div>
-                <input id="ctrlTopK" type="range" min="1" max="40" step="1" value="10">
+                <input id="ctrlTopK" type="range" min="1" max="40" step="1" value="16">
               </div>
               <div class="ctrl-item">
                 <div class="ctrl-head">
                   <label for="ctrlTopP">Top-P</label>
-                  <span id="valTopP">0.90</span>
+                  <span id="valTopP">0.85</span>
                 </div>
-                <input id="ctrlTopP" type="range" min="0.3" max="1.0" step="0.05" value="0.90">
+                <input id="ctrlTopP" type="range" min="0.3" max="1.0" step="0.05" value="0.85">
               </div>
               <div class="ctrl-item">
                 <div class="ctrl-head">
@@ -220,10 +220,15 @@
               </div>
             </div>
             <div class="gpt-ctrl-foot">
+              <label class="ctrl-check" title="Заменять бессвязный вывод Mini-GPT (440K) на осмысленный ответ через живой ИИ / локальный граф">
+                <input id="chkGptGuard" type="checkbox" checked>
+                <span>🛡 Анти-бред</span>
+              </label>
               <label class="ctrl-check" title="Продолжать генерацию скользящим окном даже после стоп-токена <EOS>">
                 <input id="chkIgnoreEos" type="checkbox">
-                <span>Без стоп-токена (&lt;EOS&gt;)</span>
+                <span>Без &lt;EOS&gt;</span>
               </label>
+              <span id="gptTempWarn" class="gpt-temp-warn" style="display:none">⚠ Temp &gt; 0.95 — шум</span>
               <button type="button" id="btnResetGpt" class="ctrl-reset">Сброс</button>
             </div>
           </div>
@@ -365,6 +370,7 @@
   <script src="model/model_bundle.js"></script>
   <script src="js/neural_engine.js"></script>
   <script src="js/reasoning_engine.js"></script>
+  <script src="js/chat_memory.js"></script>
   <script src="js/tools.js"></script>
   <script src="js/web_learner.js"></script>
   <script src="js/cloud_sync.js"></script>

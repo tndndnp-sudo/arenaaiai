@@ -285,7 +285,7 @@
     systemPrompt: DEFAULT_SYSTEM_PROMPT,
     temperature: 0.7,
     maxTokens: 2048,
-    historyTurns: 12,
+    historyTurns: 20,
     stream: true,
     autoFailoverKeyless: true,
   };
@@ -336,7 +336,7 @@
     cfg.temperature = Math.max(0, Math.min(2, Number(cfg.temperature)));
     if (!Number.isFinite(cfg.temperature)) cfg.temperature = 0.7;
     cfg.maxTokens = Math.max(64, Math.min(10000, Math.round(Number(cfg.maxTokens) || 2048)));
-    cfg.historyTurns = Math.max(0, Math.min(30, Math.round(Number(cfg.historyTurns) || 12)));
+    cfg.historyTurns = Math.max(0, Math.min(40, Math.round(Number(cfg.historyTurns) || 20)));
     return cfg;
   }
 

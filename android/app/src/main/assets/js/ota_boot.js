@@ -37,6 +37,7 @@
     "js/cloud_sync.js",
     "js/auto_learner.js",
     "js/free_apis.js",
+    "js/local_llm.js",
     "js/app.js",
   ];
 

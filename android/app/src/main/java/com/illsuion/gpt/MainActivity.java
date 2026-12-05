@@ -12,6 +12,7 @@ import android.view.View;
 import android.view.Window;
 import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -44,7 +45,9 @@ public class MainActivity extends Activity implements DownloadListener {
     private static final int DARK_BG = 0xFF0E1015;
     private static final int LIGHT_BG = 0xFFF7F6F2;
 
+    private static final int REQ_FILE_CHOOSER = 7041;
     private WebView webView;
+    private ValueCallback<Uri[]> filePathCallback;
     private volatile boolean installBusy = false;
 
     @Override
@@ -69,7 +72,25 @@ public class MainActivity extends Activity implements DownloadListener {
         settings.setBuiltInZoomControls(false);
 
         wv.setWebViewClient(new WebViewClient());
-        wv.setWebChromeClient(new WebChromeClient());
+        wv.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (filePathCallback != null) {
+                    filePathCallback.onReceiveValue(null);
+                }
+                filePathCallback = callback;
+                try {
+                    Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("*/*");
+                    startActivityForResult(pick, REQ_FILE_CHOOSER);
+                    return true;
+                } catch (Exception e) {
+                    filePathCallback = null;
+                    return false;
+                }
+            }
+        });
         wv.setDownloadListener(this);
         wv.addJavascriptInterface(new NativeBridge(), "IllsuionNative");
         wv.loadUrl("file:///android_asset/index.html");
@@ -214,6 +235,19 @@ public class MainActivity extends Activity implements DownloadListener {
                 installBusy = false;
             }
         }).start();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_FILE_CHOOSER && filePathCallback != null) {
+            Uri[] result = null;
+            if (resultCode == Activity.RESULT_OK && data != null && data.getData() != null) {
+                result = new Uri[] { data.getData() };
+            }
+            filePathCallback.onReceiveValue(result);
+            filePathCallback = null;
+        }
     }
 
     @Override

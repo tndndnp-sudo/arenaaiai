@@ -9,8 +9,8 @@
       edition: "user",
       isAdmin: false,
       appName: "illsuion gpt",
-      version: "2.6.0",
-      versionCode: 9,
+      version: "2.7.0",
+      versionCode: 10,
       defaultRepo: "tndndnp-sudo/arenaaiai",
       defaultBranch: "arena/18f50696-arenaaiai",
       defaultDbPath: "db/knowledge_base.json",
@@ -427,9 +427,22 @@
   const iconSend = document.getElementById("iconSend");
   const iconStop = document.getElementById("iconStop");
   const modeHybridBtn = document.getElementById("modeHybrid");
+  const modeLocalBtn = document.getElementById("modeLocal");
   const modeGptBtn = document.getElementById("modeGpt");
   const modeApiBtn = document.getElementById("modeApi");
   const gptControls = document.getElementById("gptControls");
+  const localLlmControls = document.getElementById("localLlmControls");
+  const localLlmDot = document.getElementById("localLlmDot");
+  const localLlmStatusText = document.getElementById("localLlmStatusText");
+  const btnLocalPickQuick = document.getElementById("btnLocalPickQuick");
+  const btnLocalUnloadQuick = document.getElementById("btnLocalUnloadQuick");
+  const localLlmProgWrap = document.getElementById("localLlmProgWrap");
+  const localLlmProgFill = document.getElementById("localLlmProgFill");
+  const localLlmProgLabel = document.getElementById("localLlmProgLabel");
+  const btnLocalCancelQuick = document.getElementById("btnLocalCancelQuick");
+  const localLlmSysPill = document.getElementById("localLlmSysPill");
+  const localLlmMetaQuick = document.getElementById("localLlmMetaQuick");
+  const localLlmSideBadge = document.getElementById("localLlmSideBadge");
   const apiControls = document.getElementById("apiControls");
   const apiProviderQuick = document.getElementById("apiProviderQuick");
   const apiModelQuick = document.getElementById("apiModelQuick");
@@ -445,6 +458,7 @@
   const netToggleLabel = document.getElementById("netToggleLabel");
   const webLearner = window.IskraWebLearner || null;
   const freeApi = window.IllsuionFreeAPI || null;
+  const localLlm = window.IllsuionLocalLLM || null;
   state.apiCfg = freeApi ? freeApi.loadConfig() : null;
   let autoLearner = null;
   let autoSnap = null;
@@ -490,7 +504,10 @@
     }
     const brandSub = document.getElementById("brandSub");
     if (brandSub) {
-      brandSub.textContent = state.internetEnabled ? "v2.3 · Турбо + API" : "v2.3 · Офлайн";
+      const hasLocal = Boolean(localLlm && localLlm.getStatus().loaded);
+      brandSub.textContent = state.internetEnabled
+        ? `v${APP_CFG.version.split(".").slice(0, 2).join(".")} · LLM + GGUF + OTA`
+        : (hasLocal ? `v${APP_CFG.version.split(".").slice(0, 2).join(".")} · Офлайн GGUF` : `v${APP_CFG.version.split(".").slice(0, 2).join(".")} · Офлайн`);
     }
     if (autoLearner) autoLearner.onEnvironmentChange();
     updateComposerHint();
@@ -508,37 +525,56 @@
       composerHint.classList.add("auto-done");
       return;
     }
-    if (state.mode === "api" && freeApi && state.apiCfg) {
+    const cleanTag = state.apiCfg && state.apiCfg.noSystemPrompt ? " · без system prompt" : "";
+    if (state.mode === "local" && localLlm) {
+      const st = localLlm.getStatus();
+      if (st.loaded && st.model) {
+        composerHint.textContent = `📦 Офлайн LLM: ${st.model.name} (n_ctx=${st.model.nCtx})${cleanTag} · 100% на устройстве`;
+      } else if (st.loading) {
+        composerHint.textContent = "⏳ Загрузка локальной GGUF-модели на устройство…";
+      } else {
+        composerHint.textContent = "Нажмите «📦 Модели (GGUF)», чтобы скачать Qwen / Gemma / Llama (без ключа)";
+      }
+    } else if (state.mode === "api" && freeApi && state.apiCfg) {
       const p = freeApi.getProvider(state.apiCfg.providerId);
       const mid = freeApi.getSelectedModel(state.apiCfg, p.id) || "не выбрана";
       if (!state.internetEnabled) {
-        composerHint.textContent = "Офлайн-режим · включите «Сеть» для API или перейдите в «Гибрид» / «GPT»";
+        composerHint.textContent = "Офлайн-режим · включите «Сеть» или переключитесь в «Офлайн» (GGUF)";
       } else {
-        composerHint.textContent = `API: ${p.shortName} · ${mid} · макс. ${state.apiCfg.maxTokens} ток. · /api настройки`;
+        composerHint.textContent = `API: ${p.shortName} · ${mid}${cleanTag} · /api настройки`;
       }
     } else if (state.mode === "gpt") {
       composerHint.textContent =
-        `Режим Mini-GPT · до ${state.gptOpts.maxTokens} ток. (скользящее окно ${miniGpt.cfg.max_seq}) · /Learn_how работает`;
+        `Встроенные микро-модели (Mini-GPT 440K + карточки) · до ${state.gptOpts.maxTokens} ток.`;
     } else if (state.internetEnabled) {
-      const autoHint = autoSnap && autoSnap.cfg.enabled
-        ? ` · авто-обучение вкл. (${autoSnap.autoCount})`
-        : "";
-      composerHint.textContent =
-        `illsuion gpt · нейросети + GitHub + /Learn_how${autoHint}`;
+      const st = localLlm ? localLlm.getStatus() : null;
+      const gTag = st && st.loaded && st.model ? ` · резерв: ${st.model.name}` : "";
+      composerHint.textContent = `Настоящая LLM (авто-роутер без ключа)${cleanTag}${gTag}`;
     } else {
-      composerHint.textContent =
-        "Офлайн-режим (сеть выключена) · база и выученные знания работают локально";
+      const st = localLlm ? localLlm.getStatus() : null;
+      composerHint.textContent = st && st.loaded && st.model
+        ? `Офлайн · отвечает локальная LLM ${st.model.name}${cleanTag}`
+        : "Сеть выключена · скачайте GGUF в «Офлайн» или включите «Сеть»";
     }
   }
 
   // ---------- Mode Switch ----------
   function applyMode(m) {
-    state.mode = m === "gpt" ? "gpt" : (m === "api" && freeApi ? "api" : "hybrid");
+    state.mode = m === "gpt"
+      ? "gpt"
+      : (m === "local" && localLlm
+          ? "local"
+          : (m === "api" && freeApi ? "api" : "hybrid"));
     const isGpt = state.mode === "gpt";
+    const isLoc = state.mode === "local";
     const isApi = state.mode === "api";
     const isHyb = state.mode === "hybrid";
     modeHybridBtn.classList.toggle("active", isHyb);
     modeHybridBtn.setAttribute("aria-selected", String(isHyb));
+    if (modeLocalBtn) {
+      modeLocalBtn.classList.toggle("active", isLoc);
+      modeLocalBtn.setAttribute("aria-selected", String(isLoc));
+    }
     modeGptBtn.classList.toggle("active", isGpt);
     modeGptBtn.setAttribute("aria-selected", String(isGpt));
     if (modeApiBtn) {
@@ -546,7 +582,9 @@
       modeApiBtn.setAttribute("aria-selected", String(isApi));
     }
     gptControls.classList.toggle("visible", isGpt);
+    if (localLlmControls) localLlmControls.classList.toggle("visible", isLoc);
     if (apiControls) apiControls.classList.toggle("visible", isApi);
+    if (isLoc) syncLocalLlmBar();
     if (isApi) syncApiQuickBar();
     updateComposerHint();
     lsSet(STORAGE_KEYS.mode, state.mode);
@@ -822,10 +860,17 @@
           ? `Интернет · ${bytesStr} · ${((msg.meta.elapsedMs || 0) / 1000).toFixed(1)} с`
           : `/Learn_how · ${msg.meta.learned}/${msg.meta.total} · ${bytesStr}`;
         badgeHtml = `<button class="xray-toggle" data-xray="${msg.id}"><span class="dot dot-web"></span>${escHtml(lbl)} ▾</button>`;
+      } else if (msg.meta.kind === "local_llm") {
+        const tps = msg.meta.tokPerSec ? ` · ${msg.meta.tokPerSec} ток/с` : "";
+        const tok = msg.meta.tokens ? ` · ${msg.meta.tokens} ток.` : "";
+        const sysTag = msg.meta.noSystemPrompt ? " · чистый" : "";
+        const lbl = `📦 ${msg.meta.modelName || "GGUF"}${tok}${tps}${sysTag} · ${((msg.meta.elapsedMs || 0) / 1000).toFixed(1)} с`;
+        badgeHtml = `<span class="meta-badge"><span class="dot dot-api"></span>${escHtml(lbl)}</span>`;
       } else if (msg.meta.kind === "api") {
         const shortM = String(msg.meta.resolvedModel || msg.meta.requestedModel || "").split("/").pop().replace(/:free$/, "");
         const uTok = msg.meta.usage && msg.meta.usage.completion_tokens ? ` · ${msg.meta.usage.completion_tokens} ток.` : "";
-        const lbl = `${msg.meta.providerName || "API"} · ${shortM.slice(0, 26)}${uTok} · ${((msg.meta.elapsedMs || 0) / 1000).toFixed(1)} с`;
+        const sysTag = msg.meta.noSystemPrompt ? " · чистый" : "";
+        const lbl = `${msg.meta.providerName || "API"} · ${shortM.slice(0, 26)}${uTok}${sysTag} · ${((msg.meta.elapsedMs || 0) / 1000).toFixed(1)} с`;
         badgeHtml = `<button class="xray-toggle" data-xray="${msg.id}"><span class="dot dot-api"></span>${escHtml(lbl)} ▾</button>`;
       }
     }
@@ -940,6 +985,18 @@
       graphBarHtml = `<div class="linked-topics-bar">${gChips}</div>`;
     }
 
+    let failActionsHtml = "";
+    if (!msg.streaming && msg.llmFailQuery) {
+      const qEnc = encodeURIComponent(msg.llmFailQuery);
+      failActionsHtml =
+        `<div class="llm-fail-actions">` +
+        `<button class="llm-fail-btn primary" data-retry-llm-q="${qEnc}">↻ Повторить</button>` +
+        (localLlm ? `<button class="llm-fail-btn" data-open-local-llm="1">📦 Скачать офлайн LLM (GGUF)</button>` : "") +
+        (freeApi ? `<button class="llm-fail-btn" data-open-api-modal="1">⚙ Настройки API</button>` : "") +
+        `<button class="llm-fail-btn" data-fallback-kb-q="${qEnc}">📚 Искать в офлайн-карточках</button>` +
+        `</div>`;
+    }
+
     wrap.innerHTML =
       `<div class="bot-row">` +
       `<div class="bot-avatar" aria-hidden="true">${SPARK_SVG}</div>` +
@@ -947,6 +1004,7 @@
       noteHtml +
       thoughtHtml +
       `<div class="md-body">${bodyHtml}</div>` +
+      failActionsHtml +
       graphBarHtml +
       (msg.streaming ? "" : `<div class="msg-meta-row">${badgeHtml}${enableNetBtnHtml}${openApiBtnHtml}${webLearnBtnHtml}${saveWebBtnHtml}${saveApiBtnHtml}${copyBtnHtml}${teachBtnHtml}</div>`) +
       (msg.streaming ? "" : buildXrayHtml(msg.meta, msg.id)) +
@@ -995,6 +1053,24 @@
     const copyBtn = ev.target.closest("[data-copy]");
     if (copyBtn) {
       copyText(decodeURIComponent(copyBtn.dataset.copy));
+      return;
+    }
+    const openLocalBtn = ev.target.closest("[data-open-local-llm]");
+    if (openLocalBtn && localLlm) {
+      openLocalLlmModal();
+      return;
+    }
+    const retryLlmBtn = ev.target.closest("[data-retry-llm-q]");
+    if (retryLlmBtn) {
+      const q = decodeURIComponent(retryLlmBtn.dataset.retryLlmQ);
+      if (!state.internetEnabled && !(localLlm && localLlm.getStatus().loaded)) applyInternet(true);
+      sendMessage(q);
+      return;
+    }
+    const fbKbBtn = ev.target.closest("[data-fallback-kb-q]");
+    if (fbKbBtn) {
+      const q = decodeURIComponent(fbKbBtn.dataset.fallbackKbQ);
+      sendMessage(q, { forceLocalKb: true });
       return;
     }
     const webLearnBtn = ev.target.closest("[data-web-learn-q]");
@@ -1169,38 +1245,47 @@
   }
 
   /**
-   * Shared helper (v2.6): Build system prompt combining user memory + local RAG facts
-   * + visible <think>...</think> reasoning instruction when 💭 mode is enabled.
+   * Shared helper (v2.7): Build optional system prompt strictly obeying user choice.
+   * When cfg.noSystemPrompt is true (default in v2.7), ZERO system message is sent!
+   * Empty cfg.systemPrompt stays empty (NEVER forces DEFAULT_SYSTEM_PROMPT back in).
    */
   function buildMemoryAndRagCfg(chat, queryText, baseCfg) {
     const cfg = Object.assign({}, baseCfg || (freeApi ? freeApi.loadConfig() : {}));
-    const sysParts = [String(cfg.systemPrompt || (freeApi && freeApi.DEFAULT_SYSTEM_PROMPT) || "").trim()];
     let ragInfo = { text: "", used: [] };
 
-    if (chatMemory) {
+    if (cfg.noSystemPrompt) {
+      cfg.systemPrompt = "";
+      return { effectiveCfg: cfg, ragInfo, cleanMode: true };
+    }
+
+    const sysParts = [];
+    const customSys = String(cfg.systemPrompt != null ? cfg.systemPrompt : "").trim();
+    if (customSys) sysParts.push(customSys);
+
+    if (cfg.injectMemory && chatMemory) {
       const memBlock = chatMemory.buildMemorySystemPrompt(chat, state.userMemory);
       if (memBlock) sysParts.push(memBlock);
     }
-    if (state.apiLocalRag && reasoner) {
+    if (cfg.injectRag && state.apiLocalRag && reasoner) {
       try {
         ragInfo = reasoner.buildRagContext(queryText, getMergedCustomKB(), getPredictOpts(), 4);
         if (ragInfo && ragInfo.text) sysParts.push(ragInfo.text);
       } catch (_) {}
     }
-    if (state.reasoningEnabled) {
+    if (cfg.injectThink && state.reasoningEnabled) {
       sysParts.push(
-        "ФОРМАТ РАЗМЫШЛЕНИЙ: перед ответом кратко (2–4 коротких пункта на русском, без воды) " +
-        "запиши свой ход мыслей внутри тегов <think>...</think>, а сразу после </think> дай чистый, точный, понятный ответ пользователю. " +
-        "Никогда не выдумывай бессвязный текст."
+        "Перед ответом кратко (2–4 пункта) запиши ход мыслей внутри <think>...</think>, затем дай ответ."
       );
     }
 
     cfg.systemPrompt = sysParts.filter(Boolean).join("\n\n");
-    return { effectiveCfg: cfg, ragInfo };
+    return { effectiveCfg: cfg, ragInfo, cleanMode: !cfg.systemPrompt };
   }
 
   async function tryLiveFreeLlm(chat, queryText, opts) {
-    if (!state.internetEnabled || !freeApi) return null;
+    if (!state.internetEnabled || !freeApi) {
+      return { res: { ok: false, error: "Интернет отключён в приложении.", triedErrors: [] }, ragInfo: { text: "", used: [] }, cleanMode: true };
+    }
     const o = opts || {};
     const baseCfg = state.apiCfg || freeApi.loadConfig();
     const prov = freeApi.getProvider(baseCfg.providerId);
@@ -1210,25 +1295,27 @@
       ? Object.assign({}, baseCfg, { providerId: "kilo", autoFailoverKeyless: true })
       : Object.assign({}, baseCfg, { autoFailoverKeyless: true });
 
-    const { effectiveCfg, ragInfo } = buildMemoryAndRagCfg(chat, queryText, runCfg);
+    const { effectiveCfg, ragInfo, cleanMode } = buildMemoryAndRagCfg(chat, queryText, runCfg);
     const payloadMsgs = freeApi.buildChatMessages(chat.messages, queryText, effectiveCfg);
 
     try {
       const res = await freeApi.chatComplete(payloadMsgs, {
-        cfg: runCfg,
+        cfg: effectiveCfg,
         abortCtrl: o.abortCtrl || state.abortCtrl,
         onStatus: o.onStatus,
         onDelta: o.onDelta,
       });
-      if (res && res.ok && res.text && res.text.trim()) {
-        return { res, ragInfo };
-      }
+      return { res, ragInfo, cleanMode };
     } catch (err) {
       if (err && err.message === "ABORTED") {
-        return { aborted: true, ragInfo };
+        return { aborted: true, ragInfo, cleanMode };
       }
+      return {
+        res: { ok: false, error: String((err && err.message) || err || "Ошибка сети"), triedErrors: [] },
+        ragInfo,
+        cleanMode,
+      };
     }
-    return null;
   }
 
   function recordChatTurnMemory(chat, queryText, answerText, extra) {
@@ -1253,7 +1340,8 @@
     });
   }
 
-  async function sendMessage(rawText) {
+  async function sendMessage(rawText, sendOpts) {
+    const forceLocalKb = Boolean(sendOpts && sendOpts.forceLocalKb);
     const text = String(rawText !== undefined ? rawText : inputBox.value).trim();
     if (!text || state.generating) return;
 
@@ -1342,8 +1430,159 @@
       }
     }
 
+    // --- Slash command: /local or /gguf opens on-device GGUF model manager ---
+    if (/^\/(?:local|gguf|models?)\s*$/i.test(text) && localLlm) {
+      openLocalLlmModal();
+      const st = localLlm.getStatus();
+      const botMsg = {
+        id: botMsgId,
+        role: "bot",
+        text: st.loaded && st.model
+          ? `Открыл менеджер офлайн LLM. Сейчас загружена **${st.model.name}** (\`${st.model.params} · ${st.model.quant}\`).`
+          : "Открыл менеджер **офлайн LLM (`llama.cpp` / GGUF)**. Выберите модель (например **Qwen 2.5 0.5B** ~400 MB) или свой `.gguf` файл.",
+        meta: { kind: "tool", tool: "📦 Офлайн LLM", latencyMs: 1 },
+      };
+      chat.messages.push(botMsg);
+      chatContainer.appendChild(createMessageEl(botMsg));
+      saveChats();
+      scrollToBottom();
+      return;
+    }
+
+    // Shared helper (v2.7): Stream reply from loaded on-device GGUF LLM (llama.cpp WASM)
+    const runOnDeviceGguf = async (introNote) => {
+      if (!localLlm || !localLlm.getStatus().loaded) return false;
+      const st = localLlm.getStatus();
+      const mInfo = st.model;
+      const lCfg = localLlm.loadConfig();
+      const apiCfgNow = (freeApi && (state.apiCfg || freeApi.loadConfig())) || { noSystemPrompt: true, systemPrompt: "" };
+      const { effectiveCfg, ragInfo, cleanMode } = buildMemoryAndRagCfg(chat, text, apiCfgNow);
+      const payloadMsgs = localLlm.buildMessages(chat.messages, text, {
+        noSystemPrompt: cleanMode,
+        systemPrompt: cleanMode ? "" : effectiveCfg.systemPrompt,
+        historyTurns: lCfg.historyTurns,
+      });
+
+      const lSteps = [];
+      if (introNote) lSteps.push(introNote);
+      lSteps.push(`📦 Локальная LLM: **${mInfo.name}** (${mInfo.params}, ${mInfo.quant}, n_ctx=${mInfo.nCtx}, 100% офлайн)`);
+      lSteps.push(cleanMode ? "🧹 Чистый режим: системный промпт отключён (role:system не отправляется)" : "📝 Используется ваш системный промпт из настроек");
+      if (ragInfo && ragInfo.used && ragInfo.used.length) {
+        lSteps.push(`📚 RAG: подтянуто ${ragInfo.used.length} тем`);
+      }
+
+      state.generating = true;
+      state.abortCtrl = { aborted: false };
+      syncSendBtn();
+
+      const botMsg = {
+        id: botMsgId,
+        role: "bot",
+        text: "*(Запускаю llama.cpp на устройстве…)*",
+        sourceQuery: text,
+        streaming: true,
+        liveThoughtTitle: `💭 ${mInfo.name} думает…`,
+        liveThoughtSteps: lSteps.slice(),
+        meta: null,
+      };
+      chat.messages.push(botMsg);
+      const el = createMessageEl(botMsg);
+      chatContainer.appendChild(el);
+      scrollToBottom();
+
+      const lt0 = Date.now();
+      let liveAt = 0;
+      let partialText = "";
+      let partialReason = "";
+      const res = await localLlm.chatComplete(payloadMsgs, {
+        cfg: lCfg,
+        abortCtrl: state.abortCtrl,
+        onDelta: (soFar, rSoFar, stats) => {
+          if (soFar) partialText = soFar;
+          if (rSoFar) partialReason = rSoFar;
+          const now = Date.now();
+          if (now - liveAt < 75) return;
+          liveAt = now;
+          const sec = ((now - lt0) / 1000).toFixed(1);
+          const tps = stats && stats.tokPerSec ? ` · ${stats.tokPerSec.toFixed(1)} ток/с` : "";
+          updateLiveThought(
+            el,
+            partialText ? `💭 ${mInfo.name} · пишу (${sec} с${tps})` : `💭 ${mInfo.name} думает… (${sec} с${tps})`,
+            lSteps,
+            partialReason
+          );
+          const body = el.querySelector(".md-body");
+          if (body && partialText) {
+            botMsg.text = partialText;
+            body.innerHTML = `${renderMarkdown(partialText)}<span class="cursor-blink"></span>`;
+          } else if (body && partialReason) {
+            body.innerHTML = `<p><em>Формулирую ответ…</em><span class="cursor-blink"></span></p>`;
+          }
+          const dist = chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight;
+          if (dist < 180) scrollToBottom();
+        },
+      });
+
+      botMsg.streaming = false;
+      if (res && res.ok) {
+        lSteps.push(`✅ Сгенерировано ${res.tokens} ток. за ${(res.elapsedMs / 1000).toFixed(1)} с (${res.tokPerSec} ток/с)`);
+        botMsg.text = res.text || "*(Пустой ответ модели.)*";
+        botMsg.meta = {
+          kind: "local_llm",
+          modelName: res.modelName,
+          modelId: res.modelId,
+          params: res.params,
+          quant: res.quant,
+          tokens: res.tokens,
+          tokPerSec: res.tokPerSec,
+          elapsedMs: res.elapsedMs,
+          reasoning: res.reasoning || partialReason || "",
+          thoughtSteps: lSteps,
+          noSystemPrompt: Boolean(res.noSystemPrompt),
+          aborted: Boolean(res.aborted),
+        };
+        recordChatTurnMemory(chat, text, botMsg.text, { intent: "local_llm" });
+      } else {
+        botMsg.text = `**Ошибка локальной LLM (\`${mInfo.name}\`):** ${(res && res.error) || "сбой WASM"}`;
+        botMsg.llmFailQuery = text;
+        botMsg.meta = null;
+      }
+
+      el.replaceWith(createMessageEl(botMsg));
+      state.generating = false;
+      state.abortCtrl = null;
+      syncSendBtn();
+      saveChats();
+      scrollToBottom();
+      return true;
+    };
+
+    // --- Mode: On-Device Open-Weight Local LLM (llama.cpp WASM / GGUF) ---
+    if (state.mode === "local" && localLlm && !forceLocalKb) {
+      const st = localLlm.getStatus();
+      if (!st.loaded) {
+        const botMsg = {
+          id: botMsgId,
+          role: "bot",
+          text:
+            "**Офлайн LLM (`.gguf`) ещё не загружена.**\n\n" +
+            "Нажмите **«📦 Скачать офлайн LLM (GGUF)»** ниже — телефон сам скачает модель с Hugging Face без ключа и сохранит в кэш (например, **Qwen 2.5 0.5B** ~400 MB или **Qwen 3 0.6B** ~480 MB), либо откройте свой `.gguf` файл с памяти телефона.",
+          sourceQuery: text,
+          llmFailQuery: text,
+          meta: null,
+        };
+        chat.messages.push(botMsg);
+        chatContainer.appendChild(createMessageEl(botMsg));
+        saveChats();
+        scrollToBottom();
+        return;
+      }
+      await runOnDeviceGguf("");
+      return;
+    }
+
     // --- Mode: External Free LLM API (OpenAI-compatible) ---
-    if (state.mode === "api" && freeApi) {
+    if (state.mode === "api" && freeApi && !forceLocalKb) {
       if (!state.internetEnabled) {
         const botMsg = {
           id: botMsgId,
@@ -1402,17 +1641,18 @@
       chatContainer.appendChild(el);
       scrollToBottom();
 
-      const { effectiveCfg, ragInfo } = buildMemoryAndRagCfg(chat, text, cfg);
+      const { effectiveCfg, ragInfo, cleanMode } = buildMemoryAndRagCfg(chat, text, cfg);
       const apiSteps = [
         `🔍 Запрос: «${text.slice(0, 72)}${text.length > 72 ? "…" : ""}»`,
-        chatMemory && chatMemory.countGlobalFacts(state.userMemory) > 0
-          ? `🧠 Память: подтянуто ${chatMemory.countGlobalFacts(state.userMemory)} фактов о пользователе и история чата`
-          : `🧠 Контекст: передаю историю этого чата (до ${cfg.historyTurns || 20} сообщений)`,
-        ragInfo && ragInfo.used && ragInfo.used.length > 0
-          ? `📚 Локальный RAG: найдено ${ragInfo.used.length} тем (${ragInfo.used.map((u) => `«${u.title}» ${u.score}%`).join(", ")})`
-          : `📚 Локальный RAG: точных заметок в офлайн-базе не нашлось, опираюсь на знания модели`,
+        cleanMode
+          ? `🧹 Чистый режим: системный промпт отключён (сообщения отправляются напрямую)`
+          : `📝 Системный промпт: свой${effectiveCfg.injectMemory ? " + память" : ""}${effectiveCfg.injectRag ? " + RAG" : ""}${effectiveCfg.injectThink ? " + <think>" : ""}`,
+        `💬 История чата: до ${cfg.historyTurns || 20} сообщений`,
         `🌐 Провайдер: ${prov.shortName} · модель \`${selModel || "auto"}\``,
       ];
+      if (!cleanMode && ragInfo && ragInfo.used && ragInfo.used.length > 0) {
+        apiSteps.push(`📚 RAG: найдено ${ragInfo.used.length} тем (${ragInfo.used.map((u) => `«${u.title}» ${u.score}%`).join(", ")})`);
+      }
       updateLiveThought(el, `💭 Размышляю (${prov.shortName})…`, apiSteps, "");
 
       const payloadMsgs = freeApi.buildChatMessages(chat.messages, text, effectiveCfg);
@@ -1424,7 +1664,7 @@
 
       try {
         res = await freeApi.chatComplete(payloadMsgs, {
-          cfg,
+          cfg: effectiveCfg,
           abortCtrl: state.abortCtrl,
           onStatus: (statusLine) => {
             apiSteps.push(`↻ ${statusLine}`);
@@ -1496,6 +1736,7 @@
           reasoning: res.reasoning || partialReasoning || "",
           thoughtSteps: apiSteps,
           ragUsed: ragInfo && ragInfo.used ? ragInfo.used : [],
+          noSystemPrompt: cleanMode,
           aborted: Boolean(res.aborted),
           usedFailover: Boolean(res.usedFailover),
           triedErrors: res.triedErrors || [],
@@ -1862,8 +2103,8 @@
       }
     }
 
-    // Casual Russian slang / reactions / smalltalk (instant offline, or natural Free LLM online when appropriate)
-    const smalltalk = chatMemory ? chatMemory.matchSmalltalk(text, chat, state.userMemory) : null;
+    // Casual smalltalk fallback applies ONLY when user explicitly chose offline cards (forceLocalKb)
+    const smalltalk = forceLocalKb && chatMemory ? chatMemory.matchSmalltalk(text, chat, state.userMemory) : null;
     if (smalltalk && (smalltalk.intent === "identity" || smalltalk.intent === "reaction_ok" || smalltalk.intent === "reaction_laugh" || !state.internetEnabled)) {
       const latencyMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
       const botMsg = {
@@ -1880,29 +2121,31 @@
       return;
     }
 
-    // Helper for streaming a Live Free LLM response seamlessly right inside Hybrid mode (with live thoughts!)
+    // Helper for streaming a Live Free LLM response DIRECTLY (no silent keyword fallback!)
     const runHybridLiveLlm = async (statusLabel, queryForRag, extraSteps) => {
-      if (!state.internetEnabled || !freeApi) return false;
+      if (!state.internetEnabled || !freeApi) {
+        return { ok: false, error: "Интернет отключён в приложении.", triedErrors: [] };
+      }
       state.generating = true;
       state.abortCtrl = { aborted: false };
       syncSendBtn();
 
+      const curApiCfg = state.apiCfg || freeApi.loadConfig();
+      const isClean = Boolean(curApiCfg.noSystemPrompt || (!String(curApiCfg.systemPrompt || "").trim() && !curApiCfg.injectMemory && !curApiCfg.injectRag && !curApiCfg.injectThink));
       const hSteps = [];
-      if (followInfo && followInfo.usedMemory && followInfo.note) hSteps.push(`🧠 ${followInfo.note}`);
-      hSteps.push(`🔍 Анализ: ${statusLabel}`);
+      hSteps.push(`🔍 ${statusLabel}`);
+      hSteps.push(isClean
+        ? "🧹 Чистый режим: системный промпт отключён (запрос идёт напрямую в модель)"
+        : "📝 Используется ваш системный промпт из настроек API");
       if (Array.isArray(extraSteps)) extraSteps.forEach((s) => hSteps.push(s));
-      const memCnt = chatMemory ? chatMemory.countGlobalFacts(state.userMemory) : 0;
-      if (memCnt > 0) hSteps.push(`🧠 Учитываю профиль (${memCnt} фактов) и историю этого чата`);
-      const kbSize = encoder.kb.length + getMergedCustomKB().length;
-      hSteps.push(`📚 Ищу опоры (RAG) среди ${kbSize} тем локальной базы…`);
 
       const botMsg = {
         id: botMsgId,
         role: "bot",
-        text: `*(Формулирую ответ…)*`,
+        text: "*(Подключаюсь к LLM…)*",
         sourceQuery: text,
         streaming: true,
-        liveThoughtTitle: "💭 Размышляю…",
+        liveThoughtTitle: "💭 Жду ответ LLM…",
         liveThoughtSteps: hSteps.slice(),
         meta: null,
       };
@@ -1951,10 +2194,11 @@
         botMsg.text = partial || "*(Запрос остановлен пользователем.)*";
         botMsg.meta = {
           kind: "api",
-          providerName: "Живой ИИ",
-          resolvedModel: "hybrid",
+          providerName: "LLM",
+          resolvedModel: "aborted",
           elapsedMs: Date.now() - hT0,
           aborted: true,
+          noSystemPrompt: Boolean(live.cleanMode),
           thoughtSteps: hSteps,
           reasoning: partialReason,
           ragUsed: [],
@@ -1965,23 +2209,21 @@
         syncSendBtn();
         saveChats();
         scrollToBottom();
-        return true;
+        return { ok: true };
       }
 
       if (live && live.res && live.res.ok) {
         const usedRag = (live.ragInfo && live.ragInfo.used) || [];
         if (usedRag.length) {
-          hSteps[hSteps.length - 1] = `📚 Локальный RAG: подтянуто ${usedRag.length} тем (${usedRag.map((u) => `«${u.title}» ${u.score}%`).join(", ")})`;
-        } else {
-          hSteps[hSteps.length - 1] = `📚 Локальный RAG: прямых заметок среди ${kbSize} тем нет — отвечаю знаниями модели`;
+          hSteps.push(`📚 RAG: подтянуто ${usedRag.length} тем (${usedRag.map((u) => `«${u.title}» ${u.score}%`).join(", ")})`);
         }
-        hSteps.push(`✅ Ответ сформирован через ${live.res.providerName || "ИИ"} (${((live.res.elapsedMs || 0) / 1000).toFixed(1)} с)`);
+        hSteps.push(`✅ Ответ получен от ${live.res.providerName || "LLM"} (${((live.res.elapsedMs || 0) / 1000).toFixed(1)} с)`);
         botMsg.streaming = false;
         botMsg.text = live.res.text;
         botMsg.meta = {
           kind: "api",
           providerId: live.res.providerId,
-          providerName: `Гибрид · ${live.res.providerName || "ИИ"}`,
+          providerName: live.res.providerName || "LLM",
           requestedModel: live.res.requestedModel,
           resolvedModel: live.res.resolvedModel,
           usage: live.res.usage,
@@ -1989,39 +2231,86 @@
           reasoning: live.res.reasoning || partialReason || "",
           thoughtSteps: hSteps,
           ragUsed: usedRag,
+          noSystemPrompt: Boolean(live.cleanMode),
           usedFailover: Boolean(live.res.usedFailover),
           triedErrors: live.res.triedErrors || [],
         };
         el.replaceWith(createMessageEl(botMsg));
-        recordChatTurnMemory(chat, effectiveQuery, live.res.text, { intent: "hybrid_llm" });
+        recordChatTurnMemory(chat, text, live.res.text, { intent: "llm" });
         state.generating = false;
         state.abortCtrl = null;
         syncSendBtn();
         saveChats();
         scrollToBottom();
-        return true;
+        return { ok: true };
       }
 
-      // Remove placeholder so caller can fall back cleanly to web research / local KB!
+      // Remove placeholder and return EXACT error reasons (NEVER silently fall back to keyword cards!)
       const idx = chat.messages.findIndex((m) => m.id === botMsgId);
       if (idx >= 0) chat.messages.splice(idx, 1);
       el.remove();
       state.generating = false;
       state.abortCtrl = null;
       syncSendBtn();
-      return false;
+      return {
+        ok: false,
+        error: (live && live.res && live.res.error) || "Все бесплатные LLM-шлюзы не ответили.",
+        triedErrors: (live && live.res && Array.isArray(live.res.triedErrors) ? live.res.triedErrors : []),
+      };
     };
 
-    // Open-ended / creative / code-writing / simplify / live smalltalk -> seamless Free LLM with full chat memory + local RAG!
-    const wantsOpenLlm = state.internetEnabled && freeApi && (
-      (chatMemory && chatMemory.needsOpenGeneration(text)) ||
-      followInfo.action === "simplify" ||
-      (followInfo.action === "example") ||
-      (smalltalk && (smalltalk.intent === "reaction_oops" || smalltalk.intent === "smalltalk"))
-    );
+    // v2.7 DIRECT LLM-FIRST ROUTING (no silent fallback to keyword cards!)
+    if (!forceLocalKb) {
+      let apiFail = null;
+      if (state.internetEnabled && freeApi) {
+        const out = await runHybridLiveLlm("Отправляю запрос напрямую в LLM (без поиска по ключевым словам)", text);
+        if (out && out.ok) return;
+        apiFail = out;
+      }
+      // Seamless automatic fallback to REAL on-device GGUF model if downloaded & loaded!
+      if (localLlm && localLlm.getStatus().loaded) {
+        const note = apiFail
+          ? `↻ Внешний API недоступен (${apiFail.error}) → отвечаю скачанной офлайн LLM`
+          : "📴 Сеть выключена → отвечаю скачанной офлайн LLM";
+        const okLocal = await runOnDeviceGguf(note);
+        if (okLocal) return;
+      }
+      // Honest, transparent diagnostic card with 1-tap actions (zero fake keyword answers!)
+      const errs = (apiFail && apiFail.triedErrors && apiFail.triedErrors.length)
+        ? apiFail.triedErrors
+        : (apiFail && apiFail.error ? [apiFail.error] : []);
+      const failText = !state.internetEnabled
+        ? "**Сеть выключена, а офлайн LLM (`.gguf`) ещё не скачана.**\n\n" +
+          "Чтобы бот отвечал как настоящая нейросеть (а не искал по ключевым словам):\n" +
+          "- Включите **«Сеть»** (бесплатные API без ключа)\n" +
+          "- Или скачайте локальную **GGUF-модель** на телефон (`Qwen 2.5 0.5B` ~400 MB — работает в авиарежиме)"
+        : "**Бесплатные безключевые API сейчас не ответили** *(тихий откат на поиск по ключевым словам отключён)*.\n\n" +
+          "**Причины по провайдерам:**\n" +
+          (errs.length ? errs.map((e) => `- \`${e}\``).join("\n") : "- Нет соединения с серверами") +
+          "\n\nЧто можно сделать:\n" +
+          "- Нажмите **«↻ Повторить»** или выберите другой шлюз / бесплатный ключ (Groq, Gemini, OpenRouter)\n" +
+          "- Или скачайте **офлайн LLM (`.gguf`)** прямо на телефон — она вообще не зависит от внешних серверов.";
+      const botMsg = {
+        id: botMsgId,
+        role: "bot",
+        text: failText,
+        sourceQuery: text,
+        llmFailQuery: text,
+        apiError: true,
+        meta: null,
+      };
+      chat.messages.push(botMsg);
+      chatContainer.appendChild(createMessageEl(botMsg));
+      saveChats();
+      scrollToBottom();
+      return;
+    }
+
+    // Legacy offline card lookup (ONLY runs when user explicitly clicks "📚 Искать в офлайн-карточках")
+    const wantsOpenLlm = false;
     if (wantsOpenLlm) {
-      const ok = await runHybridLiveLlm("Думаю с учётом памяти чата и вашей базы знаний…", effectiveQuery);
-      if (ok) return;
+      const ok = await runHybridLiveLlm("Думаю…", effectiveQuery);
+      if (ok && ok.ok) return;
       if (smalltalk) {
         const botMsg = {
           id: botMsgId,
@@ -2069,15 +2358,15 @@
     const isLowConfidence = (reasonedRes && reasonedRes.mode === "low") || pred.tier === "low" || !pred.best;
     const isAmbiguousMed = !isLowConfidence && pred.confidence < 0.68 && !(pred.best && (pred.best.exact || pred.best._entityMatch === "title")) && !(reasonedRes && reasonedRes.mode === "direct");
 
-    // Unknown / missing-entity / ambiguous-med query while online -> 1) Free LLM with RAG + memory + live thoughts -> 2) Live Web Research!
-    if ((isLowConfidence || isAmbiguousMed) && state.internetEnabled) {
+    // Unknown / missing-entity / ambiguous-med query while online (skipped if user explicitly requested offline cards!)
+    if (!forceLocalKb && (isLowConfidence || isAmbiguousMed) && state.internetEnabled) {
       const reasonLbl = missingEnts.length
         ? `Темы «${missingEnts.join(", ")}» нет в локальной базе — спрашиваю живой ИИ`
         : (isAmbiguousMed
             ? `Локальная уверенность невысокая (${Math.round(pred.confidence * 100)}%) — уточняю через живой ИИ`
             : "Не нашёл точной карточки офлайн — спрашиваю живой ИИ");
       const okLlm = await runHybridLiveLlm(reasonLbl, effectiveQuery);
-      if (okLlm) return;
+      if (okLlm && okLlm.ok) return;
       if (isAmbiguousMed) {
         // Fall through to local answer if online LLM failed
       } else if (webLearner && typeof webLearner.researchItem === "function") {
@@ -2889,6 +3178,7 @@
   });
 
   modeHybridBtn.addEventListener("click", () => applyMode("hybrid"));
+  if (modeLocalBtn) modeLocalBtn.addEventListener("click", () => applyMode("local"));
   modeGptBtn.addEventListener("click", () => applyMode("gpt"));
   if (modeApiBtn) modeApiBtn.addEventListener("click", () => applyMode("api"));
   if (btnNetToggle) {
@@ -3002,6 +3292,11 @@
   document.getElementById("promptGrid").addEventListener("click", (ev) => {
     const chip = ev.target.closest(".prompt-chip");
     if (!chip) return;
+    if (chip.dataset.openLocalLlm && localLlm) {
+      applyMode("local");
+      openLocalLlmModal();
+      return;
+    }
     if (chip.dataset.switchApi && freeApi) {
       applyMode("api");
       openApiModal();
@@ -3751,23 +4046,61 @@
       `</div>` +
 
       `<div class="auto-checks">` +
+      `<label><input type="checkbox" id="chkApiNoSys" ${cfg.noSystemPrompt ? "checked" : ""}> 🧹 <strong>Без системного промпта (чистый режим)</strong> — не отправлять <code>role: "system"</code> вообще</label>` +
       `<label><input type="checkbox" id="chkApiStream" ${cfg.stream ? "checked" : ""}> Потоковый вывод (SSE streaming, с авто-фоллбэком на JSON)</label>` +
-      `<label><input type="checkbox" id="chkApiFailover" ${cfg.autoFailoverKeyless ? "checked" : ""}> Авто-резерв между безключевыми API (если один вернул 429/503)</label>` +
-      `<label><input type="checkbox" id="chkApiLocalRag" ${state.apiLocalRag ? "checked" : ""}> 🧠 Подмешивать выученные знания с устройства (локальный RAG-граф)</label>` +
+      `<label><input type="checkbox" id="chkApiFailover" ${cfg.autoFailoverKeyless ? "checked" : ""}> Авто-резерв между безключевыми API (Kilo → OVH → LLM7 → Pollinations)</label>` +
+      `<label><input type="checkbox" id="chkApiInjectMem" ${cfg.injectMemory ? "checked" : ""} ${cfg.noSystemPrompt ? "disabled" : ""}> 🧠 Добавлять память чата в system prompt</label>` +
+      `<label><input type="checkbox" id="chkApiLocalRag" ${cfg.injectRag && state.apiLocalRag ? "checked" : ""} ${cfg.noSystemPrompt ? "disabled" : ""}> 📚 Подмешивать выученные знания с устройства (RAG)</label>` +
+      `<label><input type="checkbox" id="chkApiInjectThink" ${cfg.injectThink ? "checked" : ""} ${cfg.noSystemPrompt ? "disabled" : ""}> 💭 Просить модель писать ход мыслей в <code>&lt;think&gt;</code></label>` +
       `</div>` +
 
       `<div class="field">` +
-      `<label for="apiSysPrompt">Системный промпт</label>` +
-      `<textarea id="apiSysPrompt" rows="2">${escHtml(cfg.systemPrompt || freeApi.DEFAULT_SYSTEM_PROMPT)}</textarea>` +
+      `<div class="sys-prompt-head">` +
+      `<label for="apiSysPrompt" style="margin:0">Системный промпт приложения (необязательно)</label>` +
+      `<div class="sys-prompt-btns">` +
+      `<button type="button" id="btnApiSysClear" class="sys-mini-btn">Очистить</button>` +
+      `<button type="button" id="btnApiSysPreset" class="sys-mini-btn">Шаблон</button>` +
+      `</div></div>` +
+      `<textarea id="apiSysPrompt" rows="2" placeholder="Пусто — системный промпт не отправляется (применяется и к API, и к офлайн GGUF)" ${cfg.noSystemPrompt ? "disabled" : ""}>${escHtml(cfg.systemPrompt || "")}</textarea>` +
+      `<small>Управляет только системной инструкцией самого приложения. Встроенные свойства выбранной модели не меняет.</small>` +
       `</div>` +
 
       `<div class="btn-row">` +
-      `<button type="button" id="btnApiSaveAndUse" class="btn-primary">Сохранить и включить API</button>` +
+      `<button type="button" id="btnApiSaveAndUse" class="btn-primary">Сохранить</button>` +
       `<button type="button" id="btnApiTest" class="btn-secondary">⚡ Проверить подключение</button>` +
-      `<button type="button" id="btnApiUseLocal" class="btn-secondary">Назад в локальный режим</button>` +
+      `<button type="button" id="btnApiUseLocal" class="btn-secondary">📦 Офлайн LLM (GGUF)</button>` +
       `</div>` +
       `<div id="apiTestStatus" class="api-test-status${flashCls}">${escHtml(flashMsg || "")}</div>` +
-      `<div class="auto-note">⚠ <strong>Приватность:</strong> бесплатные внешние API-шлюзы (Kilo, LLM7, OpenRouter :free, Gemini Free) могут логировать промпты и использовать их для дообучения. Для конфиденциальных текстов используйте локальные офлайн-режимы <strong>«Гибрид»</strong> и <strong>«GPT»</strong>.</div>`;
+      `<div class="auto-note">⚠ <strong>Приватность:</strong> бесплатные внешние API-шлюзы (Kilo, LLM7, OpenRouter :free, Gemini Free) могут логировать промпты. Для 100% приватности и офлайна скачайте локальную модель во вкладке <strong>«Офлайн» (GGUF)</strong>.</div>`;
+
+    const syncSysDis = () => {
+      const noSysEl = document.getElementById("chkApiNoSys");
+      const dis = Boolean(noSysEl && noSysEl.checked);
+      ["chkApiInjectMem", "chkApiLocalRag", "chkApiInjectThink", "apiSysPrompt"].forEach((id) => {
+        const x = document.getElementById(id);
+        if (x) x.disabled = dis;
+      });
+    };
+    const noSysChk = document.getElementById("chkApiNoSys");
+    if (noSysChk) noSysChk.addEventListener("change", syncSysDis);
+    const btnSysClear = document.getElementById("btnApiSysClear");
+    if (btnSysClear) {
+      btnSysClear.addEventListener("click", () => {
+        const ta = document.getElementById("apiSysPrompt");
+        if (ta) ta.value = "";
+        if (noSysChk) noSysChk.checked = true;
+        syncSysDis();
+      });
+    }
+    const btnSysPreset = document.getElementById("btnApiSysPreset");
+    if (btnSysPreset) {
+      btnSysPreset.addEventListener("click", () => {
+        if (noSysChk) noSysChk.checked = false;
+        syncSysDis();
+        const ta = document.getElementById("apiSysPrompt");
+        if (ta) ta.value = freeApi.DEFAULT_SYSTEM_PROMPT;
+      });
+    }
 
     const persistFromForm = () => {
       const keyVal = (document.getElementById("apiKeyInput").value || "").trim();
@@ -3786,15 +4119,21 @@
       cfg.historyTurns = Math.max(0, Math.min(30, Math.round(Number(document.getElementById("apiHist").value) || 12)));
       cfg.stream = document.getElementById("chkApiStream").checked;
       cfg.autoFailoverKeyless = document.getElementById("chkApiFailover").checked;
+      cfg.noSystemPrompt = Boolean(document.getElementById("chkApiNoSys") && document.getElementById("chkApiNoSys").checked);
+      cfg.injectMemory = Boolean(document.getElementById("chkApiInjectMem") && document.getElementById("chkApiInjectMem").checked);
+      cfg.injectThink = Boolean(document.getElementById("chkApiInjectThink") && document.getElementById("chkApiInjectThink").checked);
       const ragChk = document.getElementById("chkApiLocalRag");
       if (ragChk) {
+        cfg.injectRag = ragChk.checked;
         state.apiLocalRag = ragChk.checked;
         lsSet(STORAGE_KEYS.apiRag, state.apiLocalRag);
       }
-      cfg.systemPrompt = (document.getElementById("apiSysPrompt").value || "").trim() || freeApi.DEFAULT_SYSTEM_PROMPT;
+      // Strictly keep empty string if cleared — NEVER restore DEFAULT_SYSTEM_PROMPT!
+      cfg.systemPrompt = String(document.getElementById("apiSysPrompt").value || "").trim();
       state.apiCfg = cfg;
       freeApi.saveConfig(cfg);
       syncApiQuickBar();
+      syncLocalLlmBar();
       updateComposerHint();
     };
 
@@ -3848,10 +4187,14 @@
 
     document.getElementById("btnApiUseLocal").addEventListener("click", () => {
       persistFromForm();
-      applyMode("hybrid");
       const modal = document.getElementById("apiModal");
       if (modal) modal.classList.remove("open");
-      showToast("Переключено в локальный режим «Гибрид»");
+      if (localLlm) {
+        applyMode("local");
+        openLocalLlmModal();
+      } else {
+        applyMode("hybrid");
+      }
     });
 
     document.getElementById("btnApiTest").addEventListener("click", async () => {
@@ -4135,6 +4478,308 @@
       s.onerror = () => { if (appRootEl) appRootEl.classList.remove("admin-boot-hidden"); };
       document.body.appendChild(s);
     }
+  }
+
+  // ==================== v2.7 On-Device Open-Weight GGUF LLM UI ====================
+  let localLlmLastProgress = null;
+
+  function syncLocalLlmBar(snap) {
+    if (!localLlm) return;
+    const st = snap || localLlm.getStatus();
+    if (localLlmDot) {
+      localLlmDot.classList.remove("ready", "loading");
+      if (st.loading) localLlmDot.classList.add("loading");
+      else if (st.loaded) localLlmDot.classList.add("ready");
+    }
+    if (localLlmStatusText) {
+      if (st.loading) {
+        localLlmStatusText.textContent = st.loadLabel || "Загрузка GGUF-модели…";
+      } else if (st.loaded && st.model) {
+        localLlmStatusText.textContent = `${st.model.name} (${st.model.params} · готова)`;
+      } else {
+        localLlmStatusText.textContent = "Офлайн-модель (.gguf) не загружена";
+      }
+    }
+    if (btnLocalUnloadQuick) {
+      btnLocalUnloadQuick.style.display = st.loaded && !st.loading ? "inline-flex" : "none";
+    }
+    if (localLlmProgWrap) {
+      localLlmProgWrap.style.display = st.loading ? "flex" : "none";
+      if (st.loading) {
+        const pct = Math.max(0, Math.min(100, Number(st.loadPct) || 0));
+        if (localLlmProgFill) localLlmProgFill.style.width = `${pct}%`;
+        if (localLlmProgLabel) localLlmProgLabel.textContent = st.loadLabel || `${pct}%`;
+      }
+    }
+    if (localLlmSideBadge) {
+      localLlmSideBadge.textContent = st.loading
+        ? `${Math.round(Number(st.loadPct) || 0)}%`
+        : (st.loaded && st.model ? st.model.params : "GGUF");
+    }
+    if (localLlmSysPill) {
+      const clean = !state.apiCfg || state.apiCfg.noSystemPrompt || !String(state.apiCfg.systemPrompt || "").trim();
+      localLlmSysPill.textContent = clean ? "🧹 Без system prompt" : "📝 Свой system prompt";
+      localLlmSysPill.className = "api-key-pill " + (clean ? "ok" : "warn");
+    }
+    if (localLlmMetaQuick) {
+      localLlmMetaQuick.textContent = st.loaded && st.model
+        ? `n_ctx=${st.model.nCtx} · ${st.model.multithread ? `${st.model.threads} пот.` : "1 пот. WASM"} · 100% офлайн`
+        : "llama.cpp WASM · 0 ключей · OPFS-кэш";
+    }
+    // Live-update modal progress bar if open
+    const mWrap = document.getElementById("ggufModalProgWrap");
+    if (mWrap) {
+      mWrap.style.display = st.loading ? "flex" : "none";
+      if (st.loading) {
+        const pct = Math.max(0, Math.min(100, Number(st.loadPct) || 0));
+        const fill = document.getElementById("ggufModalProgFill");
+        const lbl = document.getElementById("ggufModalProgLabel");
+        if (fill) fill.style.width = `${pct}%`;
+        if (lbl) lbl.textContent = st.loadLabel || `${pct}%`;
+      }
+    }
+  }
+
+  function openLocalLlmModal(flashMsg, flashOk) {
+    if (!localLlm) {
+      showToast("Модуль офлайн LLM не загружен");
+      return;
+    }
+    const modal = document.getElementById("localLlmModal");
+    if (!modal) return;
+    renderLocalLlmModalBody(flashMsg, flashOk);
+    modal.classList.add("open");
+  }
+
+  function renderLocalLlmModalBody(flashMsg, flashOk) {
+    const body = document.getElementById("localLlmModalBody");
+    if (!body || !localLlm) return;
+    const st = localLlm.getStatus();
+    const cfg = st.cfg;
+    const sup = st.support;
+    const cachedSet = new Set(cfg.cachedUrls || []);
+    const apiCfgNow = state.apiCfg || (freeApi ? freeApi.loadConfig() : { noSystemPrompt: true, systemPrompt: "" });
+    const isClean = Boolean(apiCfgNow.noSystemPrompt);
+
+    const flashCls = flashMsg ? (flashOk ? " ok" : " err") : "";
+    const statusLine = st.loaded && st.model
+      ? `🟢 Активна: <strong>${escHtml(st.model.name)}</strong> (${escHtml(st.model.params)} · ${escHtml(st.model.quant)} · n_ctx=${st.model.nCtx} · 100% офлайн)`
+      : (st.loading
+          ? `⏳ ${escHtml((localLlmLastProgress && localLlmLastProgress.label) || "Загрузка модели…")}`
+          : "⚪ Модель не загружена — выберите любую ниже или откройте свой <code>.gguf</code> файл");
+
+    const cardsHtml = localLlm.CATALOG.map((m) => {
+      const isAct = Boolean(st.loaded && st.model && st.model.id === m.id);
+      const isCached = cachedSet.has(m.url);
+      const badgeHtml = isAct
+        ? `<span class="gguf-badge cached">✓ Активна</span>`
+        : (isCached
+            ? `<span class="gguf-badge cached">В кэше</span>`
+            : `<span class="gguf-badge">${escHtml(m.badge)}</span>`);
+      const btnLabel = isAct
+        ? "Выгрузить"
+        : (isCached ? "▶ Запустить (офлайн)" : `⬇ Скачать (~${m.sizeMB} MB)`);
+      const btnCls = isAct ? "btn-secondary" : "btn-primary";
+      return (
+        `<div class="gguf-card${isAct ? " active" : ""}">` +
+        `<div class="gguf-card-head"><div class="gguf-card-name">${escHtml(m.name)}</div>${badgeHtml}</div>` +
+        `<div class="gguf-specs">` +
+        `<span>${escHtml(m.params)}</span>` +
+        `<span>${escHtml(m.quant)}</span>` +
+        `<span>~${m.sizeMB} MB</span>` +
+        `<span>RAM ${escHtml(m.ramGB)}</span>` +
+        `<span>${escHtml(m.langs)}</span>` +
+        `</div>` +
+        `<div class="gguf-note">${escHtml(m.note)}</div>` +
+        `<div class="gguf-card-actions">` +
+        `<button type="button" class="${btnCls}" data-gguf-action="${isAct ? "unload" : "load"}" data-gguf-id="${escHtml(m.id)}" ${st.loading ? "disabled" : ""}>${escHtml(btnLabel)}</button>` +
+        (isCached && !isAct ? `<button type="button" class="btn-secondary" style="flex:0 0 auto;padding:6px 9px" data-gguf-del="${encodeURIComponent(m.url)}" title="Удалить из кэша" ${st.loading ? "disabled" : ""}>🗑</button>` : "") +
+        `</div></div>`
+      );
+    }).join("");
+
+    body.innerHTML =
+      `<div class="gguf-status-banner">` +
+      `<div class="gguf-status-top">` +
+      `<div style="font-size:12.5px;line-height:1.4">${statusLine}</div>` +
+      (st.loaded && !st.loading ? `<button type="button" id="btnGgufUnloadTop" class="btn-secondary" style="padding:4px 10px;font-size:11.5px">Выгрузить</button>` : "") +
+      `</div>` +
+      `<div id="ggufModalProgWrap" class="local-llm-prog-wrap" style="display:${st.loading ? "flex" : "none"}">` +
+      `<div class="local-llm-prog-track"><div id="ggufModalProgFill" class="local-llm-prog-fill" style="width:${(localLlmLastProgress && localLlmLastProgress.pct) || 0}%"></div></div>` +
+      `<div class="local-llm-prog-meta">` +
+      `<span id="ggufModalProgLabel">${escHtml((localLlmLastProgress && localLlmLastProgress.label) || "Загрузка…")}</span>` +
+      `<button type="button" id="btnGgufCancel" class="local-llm-cancel">Отмена</button>` +
+      `</div></div>` +
+      `<div style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono)">` +
+      `WASM: ${sup.wasm ? "✓" : "✗"} · SIMD: ${sup.simd ? "✓" : "compat"} · OPFS-кэш: ${sup.opfs ? "✓" : "нет"} · Потоки: ${sup.crossOriginIsolated ? "multi" : "single"} · Движок: wllama ${localLlm.WLLAMA_VER}` +
+      `</div></div>` +
+
+      (flashMsg ? `<div class="api-test-status${flashCls}" style="margin-bottom:10px">${escHtml(flashMsg)}</div>` : "") +
+
+      `<div class="xray-title" style="margin-bottom:6px">Open-weight модели с Hugging Face (без ключа, кэш на телефоне)</div>` +
+      `<div class="gguf-grid">${cardsHtml}</div>` +
+
+      `<div class="gguf-custom-box">` +
+      `<div class="xray-title" style="margin:0">Своя GGUF-модель (ссылка или файл с телефона)</div>` +
+      `<div class="gguf-custom-row">` +
+      `<input id="ggufCustomUrl" type="url" value="${escHtml(cfg.customUrl || "")}" placeholder="https://huggingface.co/.../resolve/main/model.gguf">` +
+      `<button type="button" id="btnGgufLoadUrl" class="btn-primary" ${st.loading ? "disabled" : ""}>Скачать URL</button>` +
+      `</div>` +
+      `<div class="gguf-custom-row">` +
+      `<button type="button" id="btnGgufPickFile" class="btn-secondary" ${st.loading ? "disabled" : ""}>📁 Выбрать .gguf с телефона (офлайн)</button>` +
+      `<input id="ggufFileInput" type="file" accept=".gguf" style="display:none">` +
+      `<button type="button" id="btnGgufClearCache" class="btn-secondary" ${st.loading ? "disabled" : ""}>🗑 Очистить весь кэш</button>` +
+      `</div></div>` +
+
+      `<div class="api-grid-3">` +
+      `<div class="field"><label for="ggufNCtx">Контекст (n_ctx)</label>` +
+      `<input id="ggufNCtx" type="number" min="512" max="8192" step="512" value="${cfg.nCtx}"></div>` +
+      `<div class="field"><label for="ggufTemp">Temperature</label>` +
+      `<input id="ggufTemp" type="number" min="0" max="2" step="0.05" value="${cfg.temperature}"></div>` +
+      `<div class="field"><label for="ggufMaxTok">Макс. токенов</label>` +
+      `<input id="ggufMaxTok" type="number" min="32" max="4096" step="64" value="${cfg.maxTokens}"></div>` +
+      `</div>` +
+
+      `<div class="auto-checks">` +
+      `<label><input type="checkbox" id="chkGgufNoSys" ${isClean ? "checked" : ""}> 🧹 <strong>Без системного промпта</strong> (чистый режим, общий с API)</label>` +
+      `<label><input type="checkbox" id="chkGgufThink" ${cfg.enableThinking ? "checked" : ""}> 💭 Включить встроенное <code>&lt;think&gt;</code> у Qwen 3</label>` +
+      `<label><input type="checkbox" id="chkGgufCompat" ${cfg.useCompatWasm ? "checked" : ""}> Режим совместимости WASM (для старых CPU без SIMD)</label>` +
+      `</div>` +
+
+      `<div class="btn-row">` +
+      `<button type="button" id="btnGgufSaveCfg" class="btn-secondary">Сохранить параметры</button>` +
+      `<button type="button" id="btnGgufUseMode" class="btn-primary">Перейти в чат («Офлайн»)</button>` +
+      `</div>` +
+      `<div class="auto-note">ℹ При первой загрузке дополнительно скачивается движок <strong>llama.cpp WASM (~10 MB)</strong> и сохраняется в локальный кэш. После этого скачанные модели работают <strong>полностью без интернета</strong>. Веса хранятся в OPFS/кэше устройства и не требуют API-ключа.</div>`;
+
+    const persistGgufCfg = () => {
+      const next = localLlm.loadConfig();
+      next.customUrl = String((document.getElementById("ggufCustomUrl") && document.getElementById("ggufCustomUrl").value) || "").trim();
+      next.nCtx = Math.max(512, Math.min(8192, Math.round(Number(document.getElementById("ggufNCtx").value) || 2048)));
+      const tv = Number(document.getElementById("ggufTemp").value);
+      next.temperature = Number.isFinite(tv) ? Math.max(0, Math.min(2, tv)) : 0.7;
+      next.maxTokens = Math.max(32, Math.min(4096, Math.round(Number(document.getElementById("ggufMaxTok").value) || 1024)));
+      next.enableThinking = Boolean(document.getElementById("chkGgufThink").checked);
+      next.useCompatWasm = Boolean(document.getElementById("chkGgufCompat").checked);
+      localLlm.saveConfig(next);
+      if (freeApi) {
+        const ac = state.apiCfg || freeApi.loadConfig();
+        ac.noSystemPrompt = Boolean(document.getElementById("chkGgufNoSys").checked);
+        state.apiCfg = ac;
+        freeApi.saveConfig(ac);
+      }
+      syncLocalLlmBar();
+      updateComposerHint();
+    };
+
+    const runLoad = async (fn) => {
+      persistGgufCfg();
+      localLlmLastProgress = { stage: "runtime", pct: 2, label: "Инициализация llama.cpp…" };
+      renderLocalLlmModalBody("", true);
+      try {
+        await fn((p) => { localLlmLastProgress = p; });
+        applyMode("local");
+        applyInternet(state.internetEnabled);
+        renderLocalLlmModalBody("✓ Модель загружена и готова к офлайн-общению!", true);
+        showToast("✓ Офлайн LLM готова!");
+      } catch (err) {
+        renderLocalLlmModalBody(String((err && err.message) || err || "Ошибка загрузки"), false);
+      }
+    };
+
+    body.querySelectorAll("[data-gguf-action]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const act = btn.dataset.ggufAction;
+        const id = btn.dataset.ggufId;
+        if (act === "unload") {
+          await localLlm.unloadModel();
+          renderLocalLlmModalBody("Модель выгружена из оперативной памяти (файл остался в кэше).", true);
+        } else {
+          await runLoad((onP) => localLlm.loadCatalogModel(id, { onProgress: onP }));
+        }
+      });
+    });
+
+    body.querySelectorAll("[data-gguf-del]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const u = decodeURIComponent(btn.dataset.ggufDel);
+        await localLlm.deleteCachedModel(u);
+        renderLocalLlmModalBody("Модель удалена из кэша.", true);
+      });
+    });
+
+    const btnUnlTop = document.getElementById("btnGgufUnloadTop");
+    if (btnUnlTop) {
+      btnUnlTop.addEventListener("click", async () => {
+        await localLlm.unloadModel();
+        renderLocalLlmModalBody("Модель выгружена из RAM.", true);
+      });
+    }
+    const btnCancel = document.getElementById("btnGgufCancel");
+    if (btnCancel) {
+      btnCancel.addEventListener("click", () => localLlm.cancelDownload());
+    }
+    const btnLoadUrl = document.getElementById("btnGgufLoadUrl");
+    if (btnLoadUrl) {
+      btnLoadUrl.addEventListener("click", async () => {
+        const u = (document.getElementById("ggufCustomUrl").value || "").trim();
+        await runLoad((onP) => localLlm.loadCustomUrl(u, { onProgress: onP }));
+      });
+    }
+    const btnPickFile = document.getElementById("btnGgufPickFile");
+    const fileInp = document.getElementById("ggufFileInput");
+    if (btnPickFile && fileInp) {
+      btnPickFile.addEventListener("click", () => fileInp.click());
+      fileInp.addEventListener("change", async () => {
+        const f = fileInp.files && fileInp.files[0];
+        if (!f) return;
+        await runLoad((onP) => localLlm.loadLocalFile(f, { onProgress: onP }));
+      });
+    }
+    const btnClr = document.getElementById("btnGgufClearCache");
+    if (btnClr) {
+      btnClr.addEventListener("click", async () => {
+        await localLlm.clearAllCache();
+        renderLocalLlmModalBody("Весь кэш моделей и WASM-рантайма очищен.", true);
+        showToast("Кэш офлайн LLM очищен");
+      });
+    }
+    const btnSave = document.getElementById("btnGgufSaveCfg");
+    if (btnSave) {
+      btnSave.addEventListener("click", () => {
+        persistGgufCfg();
+        renderLocalLlmModalBody("Параметры сохранены (изменение n_ctx применится при следующей загрузке модели).", true);
+      });
+    }
+    const btnUse = document.getElementById("btnGgufUseMode");
+    if (btnUse) {
+      btnUse.addEventListener("click", () => {
+        persistGgufCfg();
+        applyMode("local");
+        const modal = document.getElementById("localLlmModal");
+        if (modal) modal.classList.remove("open");
+      });
+    }
+  }
+
+  const btnOpenLocalLlm = document.getElementById("btnOpenLocalLlm");
+  if (btnOpenLocalLlm) {
+    btnOpenLocalLlm.addEventListener("click", () => {
+      if (isMobile()) closeSidebar();
+      openLocalLlmModal();
+    });
+  }
+  if (btnLocalPickQuick) btnLocalPickQuick.addEventListener("click", () => openLocalLlmModal());
+  if (btnLocalCancelQuick && localLlm) btnLocalCancelQuick.addEventListener("click", () => localLlm.cancelDownload());
+  if (btnLocalUnloadQuick && localLlm) {
+    btnLocalUnloadQuick.addEventListener("click", async () => {
+      await localLlm.unloadModel();
+      showToast("Офлайн LLM выгружена из RAM");
+    });
+  }
+  if (localLlm) {
+    localLlm.subscribe((snap) => syncLocalLlmBar(snap));
+    syncLocalLlmBar();
   }
 
   // Manual "Проверить обновление" button in sidebar (updates RIGHT INSIDE APK, no browser!)

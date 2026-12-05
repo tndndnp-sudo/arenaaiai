@@ -40,17 +40,16 @@ ANDROID_ASSETS = ROOT / "android" / "app" / "src" / "main" / "assets"
 ANDROID_ADMIN_ASSETS = ROOT / "android" / "app" / "src" / "admin" / "assets"
 CACHE_DIR = ROOT / ".cache"
 
-VERSION_CODE = 9
-VERSION_NAME = "2.6.0"
-MIN_REQUIRED_VERSION_CODE = 9
+VERSION_CODE = 10
+VERSION_NAME = "2.7.0"
+MIN_REQUIRED_VERSION_CODE = 10
 MIN_NATIVE_VERSION_CODE = 9
 RELEASE_REPO = "tndndnp-sudo/arenaaiai"
 RELEASE_BRANCH = "arena/18f50696-arenaaiai"
 RELEASE_CHANGELOG = (
-    "v2.6.0: ⚡ Обновления прямо внутри APK (без перехода в браузер! Встроенный OTA-движок с SHA-256 проверкой, прогресс-баром, автооткатом и сохранением всех 2226+ тем; также кнопка «Обновления» в меню и нативный PackageInstaller для Gradle-сборок), "
-    "🌑 полноценная тёмная тема по умолчанию (включая тёмные системные панели Android и окно обновления; переключатель светлой/тёмной темы сохранён), "
-    "💭 живой видимый процесс рассуждений (открыт по умолчанию во всех режимах: шаги анализа, RAG-источники, таймер и поток <think>/reasoning в реальном времени), "
-    "🛡 усиленная защита от бреда (жёсткий фильтр релевантности для Mini-GPT с буферизацией без мелькания шума, отсечение ложных косинусных совпадений в авто-изученной базе и вики-дизамбигуаций, чистый ответ на разговорные реплики)."
+    "v2.7.0 (In-App OTA!): 📦 Настоящая локальная open-weight LLM прямо на телефоне (llama.cpp WASM через @wllama/wllama 4.0.0 — 8 проверенных GGUF-моделей с Hugging Face без ключа: Qwen 2.5 0.5B/1.5B, Qwen 3 0.6B/1.7B, Gemma 3 1B, Llama 3.2 1B, SmolLM2 360M, LFM 2.5 350M + любая своя ссылка или .gguf файл с памяти телефона, кэш OPFS, 100% офлайн!), "
+    "🧹 чистый режим БЕЗ системного промпта по умолчанию (убрана принудительная подстановка DEFAULT_SYSTEM_PROMPT в API и локальной LLM; role:system вообще не отправляется, пока сами не включите), "
+    "⚡ прямой LLM-режим без тихого отката на поиск по ключевым словам (вместо глупых карточек при сбое API — автопереход на скачанную GGUF или точная причина ошибки по каждому провайдеру + резервный GET для Pollinations Classic)."
 )
 MIN_SDK = 24       # Android 7.0+
 TARGET_SDK = 34    # Android 14 (avoids forced API 35 edge-to-edge overlap)
@@ -1526,6 +1525,7 @@ OTA_SCRIPT_ORDER = [
     "js/cloud_sync.js",
     "js/auto_learner.js",
     "js/free_apis.js",
+    "js/local_llm.js",
     "js/app.js",
 ]
 

@@ -23,7 +23,7 @@
           </div>
           <div>
             <div class="brand-name">illsuion gpt</div>
-            <div class="brand-sub" id="brandSub">v2.6 · Тёмная + OTA + Мысли</div>
+            <div class="brand-sub" id="brandSub">v2.7 · LLM + GGUF + OTA</div>
           </div>
         </div>
         <button id="btnCloseSidebar" class="icon-btn" title="Скрыть меню" aria-label="Скрыть меню">
@@ -53,6 +53,13 @@
           </svg>
           <span>Обновить базу</span>
           <span id="cloudBadge" class="badge">v0</span>
+        </button>
+        <button id="btnOpenLocalLlm" class="nav-action">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/>
+          </svg>
+          <span>Офлайн LLM</span>
+          <span id="localLlmSideBadge" class="badge">GGUF</span>
         </button>
         <button id="btnOpenApiModal" class="nav-action">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -106,9 +113,10 @@
           </button>
 
           <div class="mode-switch" role="tablist" aria-label="Режим работы модели">
-            <button id="modeHybrid" class="mode-btn active" role="tab" aria-selected="true" title="Bi-Encoder + локальные инструменты (офлайн)">Гибрид</button>
-            <button id="modeGpt" class="mode-btn" role="tab" aria-selected="false" title="Mini-GPT декодер-трансформер (офлайн)">GPT</button>
-            <button id="modeApi" class="mode-btn" role="tab" aria-selected="false" title="Бесплатные внешние LLM API (Kilo, OVH, LLM7, Pollinations, Groq, Gemini, OpenRouter, NVIDIA)">API</button>
+            <button id="modeHybrid" class="mode-btn active" role="tab" aria-selected="true" title="Настоящая LLM напрямую (безключевой API + авто-резерв на скачанную GGUF, без подмены карточками)">LLM</button>
+            <button id="modeLocal" class="mode-btn" role="tab" aria-selected="false" title="Скачанная на телефон open-weight GGUF модель (llama.cpp WASM, 100% офлайн)">Офлайн</button>
+            <button id="modeApi" class="mode-btn" role="tab" aria-selected="false" title="Ручной выбор внешнего LLM API (Kilo, OVH, LLM7, Pollinations, Groq, Gemini, OpenRouter)">API</button>
+            <button id="modeGpt" class="mode-btn" role="tab" aria-selected="false" title="Встроенные микро-модели (Mini-GPT 440K + локальные карточки)">База</button>
           </div>
         </div>
 
@@ -149,17 +157,17 @@
             </svg>
           </div>
           <h1>illsuion gpt</h1>
-          <p><strong>Безлимитная база (IndexedDB)</strong>, граф связей и рассуждения, <strong>MAX-обучение без КД</strong> (80 тем/волна) и бесплатные LLM API.</p>
+          <p><strong>Настоящая LLM без ключа</strong> (авто-роутер API + <strong>офлайн GGUF-модели</strong> на базе <code>llama.cpp</code> прямо на телефоне), чистый режим <strong>без системного промпта</strong> и обновления внутри APK.</p>
           <div id="cloudNoteBanner" class="cloud-note-banner" style="display:none"></div>
 
           <div class="prompt-grid" id="promptGrid">
-            <button class="prompt-chip prompt-chip-accent" data-q="Как связаны нейросети и градиентный спуск?">
-              <span class="prompt-chip-tag">💭 Связь тем и размышление</span>
-              <span class="prompt-chip-text">Как связаны нейросети и градиентный спуск?</span>
+            <button class="prompt-chip prompt-chip-accent" data-open-local-llm="1">
+              <span class="prompt-chip-tag">📦 Офлайн LLM (без ключа)</span>
+              <span class="prompt-chip-text">Скачать Qwen / Gemma / Llama (.gguf) на телефон</span>
             </button>
             <button class="prompt-chip prompt-chip-accent" data-switch-api="1">
-              <span class="prompt-chip-tag">⚡ Бесплатные LLM + RAG</span>
-              <span class="prompt-chip-text">Выбрать API модель (без ключа и с ключом)</span>
+              <span class="prompt-chip-tag">⚡ Настройки API · чистый промпт</span>
+              <span class="prompt-chip-text">Выбрать безключевой шлюз или системный промпт</span>
             </button>
             <button class="prompt-chip prompt-chip-accent" data-prefill="/Learn_how&#10;&#10;как настроить ssh ключ для git&#10;&#10;что такое Docker">
               <span class="prompt-chip-tag">🌐 Интернет-обучение</span>
@@ -236,6 +244,27 @@
               </label>
               <span id="gptTempWarn" class="gpt-temp-warn" style="display:none">⚠ Temp &gt; 0.95 — шум</span>
               <button type="button" id="btnResetGpt" class="ctrl-reset">Сброс</button>
+            </div>
+          </div>
+
+          <!-- On-device Open-Weight Local LLM (llama.cpp WASM / GGUF) Quick Bar -->
+          <div id="localLlmControls" class="local-llm-controls">
+            <div class="local-llm-row">
+              <span id="localLlmDot" class="local-llm-dot" aria-hidden="true"></span>
+              <span id="localLlmStatusText" class="local-llm-status">Офлайн-модель не загружена</span>
+              <button type="button" id="btnLocalPickQuick" class="btn-local-pick">📦 Модели (GGUF)</button>
+              <button type="button" id="btnLocalUnloadQuick" class="api-icon-btn" title="Выгрузить модель из памяти" style="display:none">✕</button>
+            </div>
+            <div id="localLlmProgWrap" class="local-llm-prog-wrap" style="display:none">
+              <div class="local-llm-prog-track"><div id="localLlmProgFill" class="local-llm-prog-fill"></div></div>
+              <div class="local-llm-prog-meta">
+                <span id="localLlmProgLabel">Загрузка…</span>
+                <button type="button" id="btnLocalCancelQuick" class="local-llm-cancel">Отмена</button>
+              </div>
+            </div>
+            <div class="api-bar-meta">
+              <span id="localLlmSysPill" class="api-key-pill ok">🧹 Без system prompt</span>
+              <span id="localLlmMetaQuick" class="api-limit-text">llama.cpp WASM · 0 ключей · OPFS-кэш</span>
             </div>
           </div>
 
@@ -349,6 +378,21 @@
         <button class="admin-tab" data-autotab="settings">Настройки и темы</button>
       </div>
       <div id="autoLearnBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- On-Device Local GGUF LLM Manager Modal -->
+  <div id="localLlmModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="localLlmModalTitle">
+    <div class="modal modal-wide">
+      <div class="modal-head">
+        <h2 id="localLlmModalTitle">📦 Офлайн LLM (llama.cpp / GGUF)</h2>
+        <button class="icon-btn modal-close" data-close="localLlmModal" aria-label="Закрыть">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6L6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div id="localLlmModalBody" class="modal-body"></div>
     </div>
   </div>
 

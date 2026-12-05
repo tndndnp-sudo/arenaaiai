@@ -28,15 +28,15 @@ EXPECTED_EDITIONS = {
     "illsuion-gpt.apk": {
         "pkg": "com.illsuion.gpt",
         "app_name": "illsuion gpt",
-        "ver_code": "9",
-        "ver_name": "2.6.0",
+        "ver_code": "10",
+        "ver_name": "2.7.0",
         "is_admin": False,
     },
     "illsuion-gpt-admin.apk": {
         "pkg": "com.illsuion.gpt.admin",
         "app_name": "illsuion gpt Admin",
-        "ver_code": "9",
-        "ver_name": "2.6.0-admin",
+        "ver_code": "10",
+        "ver_name": "2.7.0-admin",
         "is_admin": True,
     },
 }
@@ -74,6 +74,7 @@ def check_zip_and_alignment(raw: bytes, is_admin: bool):
             "assets/js/chat_memory.js",
             "assets/js/auto_learner.js",
             "assets/js/free_apis.js",
+            "assets/js/local_llm.js",
             "assets/js/cloud_sync.js",
             "assets/js/neural_engine.js",
             "assets/js/tools.js",
@@ -327,8 +328,9 @@ def verify_ota_bundles():
         return
     manifest = json.loads(vj.read_text(encoding="utf-8"))
     print("\n=== Verifying In-App OTA Bundles & db/version.json ===")
-    assert manifest.get("latest_version_code") == 9, f"Expected version_code 9, got {manifest.get('latest_version_code')}"
-    assert manifest.get("latest_version_name") == "2.6.0", f"Expected 2.6.0, got {manifest.get('latest_version_name')}"
+    assert manifest.get("latest_version_code") == 10, f"Expected version_code 10, got {manifest.get('latest_version_code')}"
+    assert manifest.get("latest_version_name") == "2.7.0", f"Expected 2.7.0, got {manifest.get('latest_version_name')}"
+    assert manifest.get("min_native_version_code") == 9, f"Expected min_native 9 for in-app OTA from v2.6.0, got {manifest.get('min_native_version_code')}"
     for ed in ("user", "admin"):
         bp = Path(f"db/ota_bundle_{ed}.json")
         assert bp.exists(), f"Missing OTA bundle: {bp}"
@@ -338,10 +340,12 @@ def verify_ota_bundles():
         assert len(raw) == manifest.get(f"ota_{ed}_size"), f"Size mismatch for {bp}"
         data = json.loads(raw.decode("utf-8"))
         assert data.get("edition") == ed
-        assert data.get("versionCode") == 9
+        assert data.get("versionCode") == 10
         assert "css" in data and len(data["css"]) > 1000
         assert "bodyHtml" in data and len(data["bodyHtml"]) > 500
         scripts = data.get("scripts") or {}
+        assert "js/local_llm.js" in scripts, "Missing js/local_llm.js in OTA bundle!"
+        assert "js/local_llm.js" in (data.get("scriptOrder") or []), "Missing js/local_llm.js in scriptOrder!"
         assert "model/model_bundle.js" not in scripts, "model_bundle.js must stay embedded in APK!"
         if ed == "user":
             assert "js/admin.js" not in scripts, "SECURITY: js/admin.js leaked into user OTA bundle!"

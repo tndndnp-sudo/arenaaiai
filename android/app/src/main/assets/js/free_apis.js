@@ -18,7 +18,8 @@
   "use strict";
 
   const KEYS = {
-    cfg: "illsuion_api_cfg_v1",
+    cfg: "illsuion_api_cfg_v2",
+    legacyCfg: "illsuion_api_cfg_v1",
     apiKeys: "illsuion_api_keys_v1",
     liveModels: "illsuion_api_live_models_v1",
   };
@@ -282,7 +283,11 @@
     modelByProvider: {},
     customBaseUrl: "",
     customModel: "",
-    systemPrompt: DEFAULT_SYSTEM_PROMPT,
+    noSystemPrompt: true,
+    systemPrompt: "",
+    injectMemory: false,
+    injectRag: false,
+    injectThink: false,
     temperature: 0.7,
     maxTokens: 2048,
     historyTurns: 20,
@@ -329,9 +334,34 @@
   }
 
   function loadConfig() {
-    const raw = lsGet(KEYS.cfg, {});
+    let raw = lsGet(KEYS.cfg, null);
+    if (!raw) {
+      // Seamless migration from v1: preserve provider/models/sampling, enable clean no-system-prompt default!
+      const old = lsGet(KEYS.legacyCfg, null);
+      if (old && typeof old === "object") {
+        raw = {
+          providerId: old.providerId || DEFAULT_CFG.providerId,
+          modelByProvider: (old.modelByProvider && typeof old.modelByProvider === "object") ? old.modelByProvider : {},
+          customBaseUrl: old.customBaseUrl || "",
+          customModel: old.customModel || "",
+          noSystemPrompt: true,
+          systemPrompt: "",
+          injectMemory: false,
+          injectRag: false,
+          injectThink: false,
+          temperature: Number.isFinite(Number(old.temperature)) ? Number(old.temperature) : DEFAULT_CFG.temperature,
+          maxTokens: Number.isFinite(Number(old.maxTokens)) ? Number(old.maxTokens) : DEFAULT_CFG.maxTokens,
+          historyTurns: Number.isFinite(Number(old.historyTurns)) ? Number(old.historyTurns) : DEFAULT_CFG.historyTurns,
+          stream: old.stream !== false,
+          autoFailoverKeyless: old.autoFailoverKeyless !== false,
+        };
+        lsSet(KEYS.cfg, raw);
+      }
+    }
     const cfg = Object.assign({}, DEFAULT_CFG, raw || {});
     if (!cfg.modelByProvider || typeof cfg.modelByProvider !== "object") cfg.modelByProvider = {};
+    if (cfg.systemPrompt === undefined || cfg.systemPrompt === null) cfg.systemPrompt = "";
+    cfg.noSystemPrompt = cfg.noSystemPrompt !== false;
     if (!PROVIDERS.some((p) => p.id === cfg.providerId)) cfg.providerId = "kilo";
     cfg.temperature = Math.max(0, Math.min(2, Number(cfg.temperature)));
     if (!Number.isFinite(cfg.temperature)) cfg.temperature = 0.7;
@@ -776,6 +806,39 @@
         return res;
       } catch (err) {
         if (err && err.message === "ABORTED") throw err;
+        // Extra keyless fallback: Pollinations simple GET text endpoint when /openai fails without key
+        if (step.provider.id === "pollinations" && !step.apiKey) {
+          try {
+            const lastUser = [...messages].reverse().find((m) => m && m.role === "user");
+            const recentCtx = messages.slice(-6).map((m) => (m.role === "user" ? `User: ${m.content}` : (m.role === "assistant" ? `Assistant: ${m.content}` : `System: ${m.content}`))).join("\n");
+            const promptStr = messages.length <= 1 && lastUser ? String(lastUser.content) : recentCtx;
+            if (promptStr && promptStr.length <= 2800) {
+              const t0g = (typeof performance !== "undefined" ? performance.now() : Date.now());
+              const gResp = await doApiFetch(`https://text.pollinations.ai/${encodeURIComponent(promptStr)}`, { method: "GET", headers: { Accept: "text/plain" } }, abortCtrl, 35000);
+              if (gResp && gResp.ok) {
+                const gTxt = String(await gResp.text() || "").trim();
+                if (gTxt) {
+                  const sp = splitThinkTags(gTxt);
+                  if (onDelta) onDelta(sp.content, sp.thinking || "");
+                  return {
+                    ok: true,
+                    text: sp.content || gTxt,
+                    reasoning: sp.thinking || "",
+                    providerId: "pollinations",
+                    providerName: "Pollinations (Classic)",
+                    requestedModel: "default",
+                    resolvedModel: "text.pollinations.ai",
+                    usage: null,
+                    elapsedMs: (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0g,
+                    aborted: false,
+                    usedFailover: true,
+                    triedErrors,
+                  };
+                }
+              }
+            }
+          } catch (_) {}
+        }
         const msg = String((err && err.message) || err || "Ошибка сети");
         triedErrors.push(`${step.provider.shortName}: ${msg}`);
         // Don't retry if missing key or prompt too long (413)
@@ -872,7 +935,9 @@
 
   function buildChatMessages(chatMessages, currentUserText, cfg) {
     const out = [];
-    const sys = String((cfg && cfg.systemPrompt) || DEFAULT_SYSTEM_PROMPT).trim();
+    const noSys = Boolean(cfg && cfg.noSystemPrompt);
+    // Respect empty systemPrompt strictly — NEVER force DEFAULT_SYSTEM_PROMPT back in!
+    const sys = noSys ? "" : String((cfg && cfg.systemPrompt != null) ? cfg.systemPrompt : "").trim();
     if (sys) out.push({ role: "system", content: sys });
 
     const limit = Math.max(0, (cfg && cfg.historyTurns !== undefined) ? cfg.historyTurns : 12);

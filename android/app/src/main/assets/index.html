@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
-  <meta name="theme-color" content="#F7F6F2">
+  <meta name="theme-color" content="#0e1015">
   <title>illsuion gpt</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -23,7 +23,7 @@
           </div>
           <div>
             <div class="brand-name">illsuion gpt</div>
-            <div class="brand-sub" id="brandSub">v2.5 · Память + Живой ИИ</div>
+            <div class="brand-sub" id="brandSub">v2.6 · Тёмная + OTA + Мысли</div>
           </div>
         </div>
         <button id="btnCloseSidebar" class="icon-btn" title="Скрыть меню" aria-label="Скрыть меню">
@@ -79,6 +79,12 @@
             <path d="M3 3v18h18"/><path d="M7 16l4-5 4 2 5-7"/>
           </svg>
           <span>О модели и обучении</span>
+        </button>
+        <button id="btnCheckUpdate" class="nav-action" title="Проверить и установить обновление прямо внутри приложения">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span>Проверить обновление</span>
         </button>
         <button id="btnClearChats" class="nav-action">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -363,19 +369,8 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <!-- Edition config, unlimited IndexedDB, force-updater, Int8 weights & engines -->
+  <!-- Edition config + safe in-app OTA loader (applies verified IndexedDB updates with zero browser redirect!) -->
   <script src="js/app_config.js"></script>
-  <script src="js/storage_db.js"></script>
-  <script src="js/updater.js"></script>
-  <script src="model/model_bundle.js"></script>
-  <script src="js/neural_engine.js"></script>
-  <script src="js/reasoning_engine.js"></script>
-  <script src="js/chat_memory.js"></script>
-  <script src="js/tools.js"></script>
-  <script src="js/web_learner.js"></script>
-  <script src="js/cloud_sync.js"></script>
-  <script src="js/auto_learner.js"></script>
-  <script src="js/free_apis.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/ota_boot.js"></script>
 </body>
 </html>

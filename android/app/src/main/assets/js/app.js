@@ -9,8 +9,8 @@
       edition: "user",
       isAdmin: false,
       appName: "illsuion gpt",
-      version: "2.5.0",
-      versionCode: 8,
+      version: "2.6.0",
+      versionCode: 9,
       defaultRepo: "tndndnp-sudo/arenaaiai",
       defaultBranch: "arena/18f50696-arenaaiai",
       defaultDbPath: "db/knowledge_base.json",
@@ -37,7 +37,7 @@
     customKB: "iskra_custom_kb_v1",
     cloudKB: "illsuion_cloud_kb_v1",
     syncCfg: "illsuion_sync_cfg_v1",
-    theme: "iskra_theme_v1",
+    theme: "illsuion_theme_v2",
     mode: "iskra_mode_v1",
     userName: "iskra_user_name_v1",
     userMemory: "illsuion_user_memory_v1",
@@ -294,7 +294,7 @@
     cloudDb: loadInitialCloudDb(),
     syncCfg: loadInitialSyncCfg(),
     syncingCloud: false,
-    theme: lsGet(STORAGE_KEYS.theme, "light"),
+    theme: lsGet(STORAGE_KEYS.theme, "dark"),
     mode: lsGet(STORAGE_KEYS.mode, "hybrid"), // "hybrid" | "gpt" | "api"
     internetEnabled: lsGet(STORAGE_KEYS.netEnabled, true),
     reasoningEnabled: lsGet(STORAGE_KEYS.reasoning, true),
@@ -455,12 +455,18 @@
 
   // ---------- Theme ----------
   function applyTheme(t) {
-    state.theme = t === "dark" ? "dark" : "light";
+    state.theme = t === "light" ? "light" : "dark";
+    const isDark = state.theme === "dark";
     document.documentElement.setAttribute("data-theme", state.theme);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute("content", state.theme === "dark" ? "#141413" : "#F7F6F2");
-    document.getElementById("iconSun").style.display = state.theme === "dark" ? "block" : "none";
-    document.getElementById("iconMoon").style.display = state.theme === "dark" ? "none" : "block";
+    if (metaTheme) metaTheme.setAttribute("content", isDark ? "#0e1015" : "#F7F6F2");
+    const sunEl = document.getElementById("iconSun");
+    const moonEl = document.getElementById("iconMoon");
+    if (sunEl) sunEl.style.display = isDark ? "block" : "none";
+    if (moonEl) moonEl.style.display = isDark ? "none" : "block";
+    if (window.IllsuionNative && typeof window.IllsuionNative.setSystemBars === "function") {
+      try { window.IllsuionNative.setSystemBars(isDark); } catch (_) {}
+    }
     lsSet(STORAGE_KEYS.theme, state.theme);
   }
 
@@ -880,16 +886,46 @@
       ? `${renderMarkdown(msg.text)}<span class="cursor-blink"></span>`
       : renderMarkdown(msg.text);
 
-    // v2.4 Collapsible Thought Chain + Linked Knowledge Graph pills
+    // v2.6 Live & Persistent Visible Thought Chain (OPEN by default when 💭 toggle is ON!)
     let thoughtHtml = "";
-    if (!msg.streaming && msg.meta && Array.isArray(msg.meta.thoughtSteps) && msg.meta.thoughtSteps.length > 0) {
-      const nTopics = (msg.meta.usedNodes && msg.meta.usedNodes.length) || 1;
-      const nLinks = (msg.meta.linksFound && msg.meta.linksFound.length) || 0;
-      const sumLbl = `💭 Ход рассуждений · ${msg.meta.thoughtSteps.length} шагов · ${nTopics} тем${nLinks ? ` · ${nLinks} связей` : ""}`;
+    const stepsArr = (msg.meta && Array.isArray(msg.meta.thoughtSteps) ? msg.meta.thoughtSteps : msg.liveThoughtSteps) || [];
+    const reasonTxt = String((msg.meta && msg.meta.reasoning) || msg.liveReasoning || "").trim();
+    if (msg.streaming) {
+      if (stepsArr.length > 0 || reasonTxt) {
+        const openAttr = state.reasoningEnabled ? " open" : "";
+        const stepsLi = stepsArr.length
+          ? `<ul class="thought-steps-list">${stepsArr.map((st) => `<li>${escHtml(st)}</li>`).join("")}</ul>`
+          : "";
+        const streamDiv = reasonTxt
+          ? `${stepsArr.length ? '<div class="thought-stream-label">Мысли модели в реальном времени</div>' : ""}<div class="thought-stream-body">${escHtml(reasonTxt)}</div>`
+          : "";
+        thoughtHtml =
+          `<details class="thought-accordion thinking-live"${openAttr}>` +
+          `<summary><span class="thought-live-dot" aria-hidden="true"></span><span class="thought-sum-text">${escHtml(msg.liveThoughtTitle || "💭 Размышляю…")}</span></summary>` +
+          `<div class="thought-body-wrap">${stepsLi}${streamDiv}</div>` +
+          `</details>`;
+      }
+    } else if (stepsArr.length > 0 || reasonTxt) {
+      const nTopics = (msg.meta && msg.meta.usedNodes && msg.meta.usedNodes.length) || 0;
+      const nLinks = (msg.meta && msg.meta.linksFound && msg.meta.linksFound.length) || 0;
+      const ms = msg.meta && msg.meta.elapsedMs ? ` · ${(msg.meta.elapsedMs / 1000).toFixed(1)} с` : (msg.meta && msg.meta.latencyMs ? ` · ${Math.round(msg.meta.latencyMs)} мс` : "");
+      const parts = ["💭 Ход рассуждений"];
+      if (stepsArr.length) parts.push(`${stepsArr.length} шаг.`);
+      if (nTopics > 1) parts.push(`${nTopics} тем`);
+      if (nLinks > 0) parts.push(`${nLinks} связ.`);
+      if (reasonTxt && !stepsArr.length) parts.push("мысли ИИ");
+      const sumLbl = parts.join(" · ") + ms;
+      const openAttr = state.reasoningEnabled ? " open" : "";
+      const stepsLi = stepsArr.length
+        ? `<ul class="thought-steps-list">${stepsArr.map((st) => `<li>${escHtml(st)}</li>`).join("")}</ul>`
+        : "";
+      const streamDiv = reasonTxt
+        ? `${stepsArr.length ? '<div class="thought-stream-label">Внутренние рассуждения модели</div>' : ""}<div class="thought-stream-body">${escHtml(reasonTxt)}</div>`
+        : "";
       thoughtHtml =
-        `<details class="thought-accordion">` +
+        `<details class="thought-accordion"${openAttr}>` +
         `<summary>${escHtml(sumLbl)}</summary>` +
-        `<ul class="thought-steps-list">${msg.meta.thoughtSteps.map((st) => `<li>${escHtml(st)}</li>`).join("")}</ul>` +
+        `<div class="thought-body-wrap">${stepsLi}${streamDiv}</div>` +
         `</details>`;
     }
 
@@ -1097,8 +1133,44 @@
   }
 
   /**
-   * Shared helper (v2.5): Build system prompt combining user memory + local RAG facts,
-   * and run keyless/configured Free LLM API with live streaming & auto-failover.
+   * Shared helper (v2.6): Update live visible thought accordion directly inside a streaming bot message.
+   */
+  function updateLiveThought(el, title, steps, reasoningText) {
+    if (!el) return;
+    const content = el.querySelector(".bot-content");
+    if (!content) return;
+    let acc = content.querySelector(".thought-accordion");
+    if (!acc) {
+      acc = document.createElement("details");
+      acc.className = "thought-accordion thinking-live";
+      if (state.reasoningEnabled) acc.open = true;
+      acc.innerHTML =
+        `<summary><span class="thought-live-dot" aria-hidden="true"></span><span class="thought-sum-text"></span></summary>` +
+        `<div class="thought-body-wrap"></div>`;
+      const bodyEl = content.querySelector(".md-body");
+      content.insertBefore(acc, bodyEl || content.firstChild);
+    }
+    const sumSpan = acc.querySelector(".thought-sum-text");
+    if (sumSpan) sumSpan.textContent = title || "💭 Размышляю…";
+    const wrap = acc.querySelector(".thought-body-wrap");
+    if (wrap) {
+      const arr = Array.isArray(steps) ? steps.filter(Boolean) : [];
+      const rt = String(reasoningText || "").trim();
+      const stepsHtml = arr.length
+        ? `<ul class="thought-steps-list">${arr.map((s) => `<li>${escHtml(s)}</li>`).join("")}</ul>`
+        : "";
+      const rtHtml = rt
+        ? `${arr.length ? '<div class="thought-stream-label">Мысли модели в реальном времени</div>' : ""}<div class="thought-stream-body">${escHtml(rt)}</div>`
+        : "";
+      wrap.innerHTML = stepsHtml + rtHtml;
+      const sb = wrap.querySelector(".thought-stream-body");
+      if (sb) sb.scrollTop = sb.scrollHeight;
+    }
+  }
+
+  /**
+   * Shared helper (v2.6): Build system prompt combining user memory + local RAG facts
+   * + visible <think>...</think> reasoning instruction when 💭 mode is enabled.
    */
   function buildMemoryAndRagCfg(chat, queryText, baseCfg) {
     const cfg = Object.assign({}, baseCfg || (freeApi ? freeApi.loadConfig() : {}));
@@ -1115,8 +1187,14 @@
         if (ragInfo && ragInfo.text) sysParts.push(ragInfo.text);
       } catch (_) {}
     }
+    if (state.reasoningEnabled) {
+      sysParts.push(
+        "ФОРМАТ РАЗМЫШЛЕНИЙ: перед ответом кратко (2–4 коротких пункта на русском, без воды) " +
+        "запиши свой ход мыслей внутри тегов <think>...</think>, а сразу после </think> дай чистый, точный, понятный ответ пользователю. " +
+        "Никогда не выдумывай бессвязный текст."
+      );
+    }
 
-    // Ensure auto-failover across keyless providers when used seamlessly in Hybrid / GPT guard
     cfg.systemPrompt = sysParts.filter(Boolean).join("\n\n");
     return { effectiveCfg: cfg, ragInfo };
   }
@@ -1325,9 +1403,23 @@
       scrollToBottom();
 
       const { effectiveCfg, ragInfo } = buildMemoryAndRagCfg(chat, text, cfg);
+      const apiSteps = [
+        `🔍 Запрос: «${text.slice(0, 72)}${text.length > 72 ? "…" : ""}»`,
+        chatMemory && chatMemory.countGlobalFacts(state.userMemory) > 0
+          ? `🧠 Память: подтянуто ${chatMemory.countGlobalFacts(state.userMemory)} фактов о пользователе и история чата`
+          : `🧠 Контекст: передаю историю этого чата (до ${cfg.historyTurns || 20} сообщений)`,
+        ragInfo && ragInfo.used && ragInfo.used.length > 0
+          ? `📚 Локальный RAG: найдено ${ragInfo.used.length} тем (${ragInfo.used.map((u) => `«${u.title}» ${u.score}%`).join(", ")})`
+          : `📚 Локальный RAG: точных заметок в офлайн-базе не нашлось, опираюсь на знания модели`,
+        `🌐 Провайдер: ${prov.shortName} · модель \`${selModel || "auto"}\``,
+      ];
+      updateLiveThought(el, `💭 Размышляю (${prov.shortName})…`, apiSteps, "");
+
       const payloadMsgs = freeApi.buildChatMessages(chat.messages, text, effectiveCfg);
+      const apiT0 = Date.now();
       let liveRenderedAt = 0;
       let partialText = "";
+      let partialReasoning = "";
       let res = null;
 
       try {
@@ -1335,23 +1427,37 @@
           cfg,
           abortCtrl: state.abortCtrl,
           onStatus: (statusLine) => {
+            apiSteps.push(`↻ ${statusLine}`);
+            updateLiveThought(el, `💭 ${statusLine}`, apiSteps, partialReasoning);
             const body = el.querySelector(".md-body");
             if (body && !partialText) {
               body.innerHTML = `<p><em>${escHtml(statusLine)}</em><span class="cursor-blink"></span></p>`;
             }
           },
-          onDelta: (soFar) => {
-            partialText = soFar;
+          onDelta: (soFar, reasoningSoFar) => {
+            if (soFar) partialText = soFar;
+            if (reasoningSoFar) partialReasoning = reasoningSoFar;
             const now = Date.now();
             if (now - liveRenderedAt < 65) return;
             liveRenderedAt = now;
-            botMsg.text = soFar;
+            const sec = ((now - apiT0) / 1000).toFixed(1);
+            if (partialReasoning) {
+              updateLiveThought(
+                el,
+                partialText ? `💭 Продумал · пишу ответ (${sec} с)` : `💭 Размышляю… (${sec} с)`,
+                apiSteps,
+                partialReasoning
+              );
+            }
             const body = el.querySelector(".md-body");
-            if (body) {
-              body.innerHTML = `${renderMarkdown(soFar)}<span class="cursor-blink"></span>`;
+            if (body && partialText) {
+              botMsg.text = partialText;
+              body.innerHTML = `${renderMarkdown(partialText)}<span class="cursor-blink"></span>`;
+            } else if (body && partialReasoning) {
+              body.innerHTML = `<p><em>Формулирую ответ…</em><span class="cursor-blink"></span></p>`;
             }
             const distFromBottom = chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight;
-            if (distFromBottom < 160) scrollToBottom();
+            if (distFromBottom < 180) scrollToBottom();
           },
         });
       } catch (err) {
@@ -1359,13 +1465,13 @@
           res = {
             ok: true,
             text: partialText || "*(Запрос остановлен пользователем.)*",
-            reasoning: "",
+            reasoning: partialReasoning,
             providerId: prov.id,
             providerName: prov.shortName,
             requestedModel: selModel,
             resolvedModel: selModel,
             usage: null,
-            elapsedMs: 0,
+            elapsedMs: Date.now() - apiT0,
             aborted: true,
             usedFailover: false,
             triedErrors: [],
@@ -1377,6 +1483,7 @@
 
       botMsg.streaming = false;
       if (res && res.ok) {
+        apiSteps.push(`✅ Ответ получен от ${res.providerName || prov.shortName} за ${((res.elapsedMs || 0) / 1000).toFixed(1)} с`);
         botMsg.text = res.text;
         botMsg.meta = {
           kind: "api",
@@ -1386,7 +1493,8 @@
           resolvedModel: res.resolvedModel,
           usage: res.usage,
           elapsedMs: res.elapsedMs,
-          reasoning: res.reasoning || "",
+          reasoning: res.reasoning || partialReasoning || "",
+          thoughtSteps: apiSteps,
           ragUsed: ragInfo && ragInfo.used ? ragInfo.used : [],
           aborted: Boolean(res.aborted),
           usedFailover: Boolean(res.usedFailover),
@@ -1415,18 +1523,28 @@
       return;
     }
 
-    // --- Mode: Mini-GPT Autoregressive Transformer (with v2.5 Rebrand + Anti-Gibberish Guard!) ---
+    // --- Mode: Mini-GPT Autoregressive Transformer (v2.6 Rebrand + Coherence + Relevance Guard + Live Thoughts!) ---
     if (state.mode === "gpt") {
       state.generating = true;
       state.abortCtrl = { aborted: false };
       syncSendBtn();
 
+      const guardOn = state.gptOpts.guardEnabled !== false;
+      const gptSteps = [
+        `🔍 Режим Mini-GPT (440K локальный трансформер) · Temp=${state.gptOpts.temperature.toFixed(2)}, Top-K=${state.gptOpts.topK}, Top-P=${state.gptOpts.topP.toFixed(2)}`,
+        guardOn
+          ? `🛡 Анти-бред включён: проверяю связность и смысловую релевантность до показа ответа`
+          : `⚡ Сырой режим (Анти-бред выкл.): показываю BPE-токены напрямую`,
+      ];
+
       const botMsg = {
         id: botMsgId,
         role: "bot",
-        text: "",
+        text: guardOn ? "*(Проверяю генерацию Mini-GPT…)*" : "",
         sourceQuery: text,
         streaming: true,
+        liveThoughtTitle: "💭 Анализирую запрос (Mini-GPT)…",
+        liveThoughtSteps: gptSteps.slice(),
         meta: null,
       };
       chat.messages.push(botMsg);
@@ -1434,44 +1552,57 @@
       chatContainer.appendChild(el);
       scrollToBottom();
 
-      const guardOn = state.gptOpts.guardEnabled !== false;
       const maxLimit = Math.max(8, Math.min(10000, Math.round(Number(state.gptOpts.maxTokens) || 10000)));
-      // When anti-gibberish guard is ON & user left Temp high or huge maxTokens, cap initial check gracefully if output breaks
+      // In guarded mode buffer up to 96 tokens silently so gibberish NEVER flashes on screen!
+      const runOpts = guardOn
+        ? Object.assign({}, state.gptOpts, { maxTokens: Math.min(maxLimit, 96), ignoreEos: false })
+        : state.gptOpts;
+
       const res = await miniGpt.generateStream(
         text,
-        state.gptOpts,
+        runOpts,
         (soFar, _tokRes, tokCount) => {
-          botMsg.text = soFar;
-          const body = el.querySelector(".md-body");
-          if (body) {
-            if (tokCount > 140) {
-              body.innerHTML =
-                `<div style="white-space:pre-wrap;word-break:break-word">${escHtml(soFar)}<span class="cursor-blink"></span></div>` +
-                `<div style="margin-top:6px;font-size:11px;font-family:var(--font-mono);color:var(--text-muted)">Генерация: ${tokCount} / ${maxLimit} ток. (нажмите ■ для остановки)</div>`;
-            } else {
-              body.innerHTML = `${renderMarkdown(soFar)}<span class="cursor-blink"></span>`;
+          if (!guardOn) {
+            botMsg.text = soFar;
+            const body = el.querySelector(".md-body");
+            if (body) {
+              if (tokCount > 140) {
+                body.innerHTML =
+                  `<div style="white-space:pre-wrap;word-break:break-word">${escHtml(soFar)}<span class="cursor-blink"></span></div>` +
+                  `<div style="margin-top:6px;font-size:11px;font-family:var(--font-mono);color:var(--text-muted)">Генерация: ${tokCount} / ${maxLimit} ток. (нажмите ■ для остановки)</div>`;
+              } else {
+                body.innerHTML = `${renderMarkdown(soFar)}<span class="cursor-blink"></span>`;
+              }
             }
-          }
-          // Fast early-stop when Anti-Gibberish guard catches obvious BPE chaos so user doesn't wait 10k tokens!
-          if (guardOn && tokCount >= 28 && tokCount % 12 === 0 && window.IskraNeural && window.IskraNeural.assessGptCoherence) {
+            const distFromBottom = chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight;
+            if (distFromBottom < 140) scrollToBottom();
+          } else if (tokCount >= 20 && tokCount % 10 === 0 && window.IskraNeural && window.IskraNeural.assessGptCoherence) {
             const chk = window.IskraNeural.assessGptCoherence(soFar, { temperature: state.gptOpts.temperature });
-            if (chk.score < 0.36 && state.abortCtrl) {
+            if (chk.score < 0.42 && state.abortCtrl) {
               state.abortCtrl._guardTripped = true;
               state.abortCtrl.aborted = true;
             }
           }
-          const distFromBottom = chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight;
-          if (distFromBottom < 140) scrollToBottom();
         },
         state.abortCtrl
       );
 
       const wasUserAbort = Boolean(state.abortCtrl && state.abortCtrl.aborted && !state.abortCtrl._guardTripped);
       const coh = res.coherence || { ok: Boolean(res.text), score: res.text ? 0.8 : 0, reasons: [] };
+      const rel = (window.IskraNeural && typeof window.IskraNeural.assessGptRelevance === "function")
+        ? window.IskraNeural.assessGptRelevance(text, res.text, encoder)
+        : { ok: true, score: 0.8, reason: "ok" };
       const smalltalkHit = chatMemory ? chatMemory.matchSmalltalk(text, chat, state.userMemory) : null;
+
+      gptSteps.push(
+        `📊 Оценка черновика (${res.tokens} ток.): связность **${Math.round(coh.score * 100)}%**${coh.ok ? " ✓" : " ✗"}, ` +
+        `попадание в тему **${Math.round(rel.score * 100)}%**${rel.ok ? " ✓" : " ✗"}`
+      );
+
       const shouldRescue = guardOn && !wasUserAbort && (
         Boolean(state.abortCtrl && state.abortCtrl._guardTripped) ||
         !coh.ok ||
+        !rel.ok ||
         !res.text ||
         (smalltalkHit && smalltalkHit.intent !== "identity")
       );
@@ -1479,31 +1610,52 @@
       let finalText = res.text || "*(Пустая генерация — снизьте Temp до ~0.50 или переключитесь в «Гибрид».)*";
       let guarded = false;
       let guardSource = "";
-      let guardReason = coh.reasons && coh.reasons.length ? coh.reasons.slice(0, 3).join(", ") : "низкая связность";
+      let liveReasoningText = "";
+      const badParts = [];
+      if (!coh.ok) badParts.push(`шум: ${(coh.reasons || []).slice(0, 2).join(", ") || "низкая связность"}`);
+      if (!rel.ok) badParts.push(`не в тему: ${rel.reason}`);
+      let guardReason = badParts.join("; ") || "разговорный контекст";
 
       if (shouldRescue) {
         const rawDraft = res.text || "";
-        // Reset abortCtrl for optional seamless live LLM rescue
         state.abortCtrl = { aborted: false };
         let rescued = false;
+        const rescueT0 = Date.now();
 
         if (state.internetEnabled && freeApi && !(smalltalkHit && smalltalkHit.intent === "identity")) {
+          gptSteps.push(`🔄 Черновик отклонён (${guardReason}) → запрашиваю живой ИИ с памятью и локальным RAG…`);
+          updateLiveThought(el, "💭 Размышляю (живой ИИ)…", gptSteps, "");
           const body = el.querySelector(".md-body");
-          if (body) body.innerHTML = `<p><em>🛡 Mini-GPT выдал шум — переключаюсь на живой ИИ…</em><span class="cursor-blink"></span></p>`;
+          if (body) body.innerHTML = `<p><em>Формулирую точный ответ…</em><span class="cursor-blink"></span></p>`;
           let liveAt = 0;
+          let partialAns = "";
           const live = await tryLiveFreeLlm(chat, text, {
             abortCtrl: state.abortCtrl,
-            onDelta: (soFar) => {
+            onStatus: (st) => {
+              gptSteps.push(`↻ ${st}`);
+              updateLiveThought(el, `💭 ${st}`, gptSteps, liveReasoningText);
+            },
+            onDelta: (soFar, rSoFar) => {
+              if (soFar) partialAns = soFar;
+              if (rSoFar) liveReasoningText = rSoFar;
               const now = Date.now();
-              if (now - liveAt < 70) return;
+              if (now - liveAt < 65) return;
               liveAt = now;
-              if (body) body.innerHTML = `${renderMarkdown(soFar)}<span class="cursor-blink"></span>`;
+              const sec = ((now - rescueT0) / 1000).toFixed(1);
+              if (liveReasoningText) {
+                updateLiveThought(el, partialAns ? `💭 Продумал · пишу ответ (${sec} с)` : `💭 Размышляю… (${sec} с)`, gptSteps, liveReasoningText);
+              }
+              if (body && partialAns) body.innerHTML = `${renderMarkdown(partialAns)}<span class="cursor-blink"></span>`;
+              const distFromBottom = chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight;
+              if (distFromBottom < 180) scrollToBottom();
             },
           });
           if (live && live.res && live.res.ok) {
             finalText = live.res.text;
+            liveReasoningText = live.res.reasoning || liveReasoningText;
             guarded = true;
             guardSource = live.res.providerName || "Живой ИИ";
+            gptSteps.push(`✅ Связный ответ получен от ${guardSource} (сырой черновик сохранён в X-Ray)`);
             rescued = true;
           }
         }
@@ -1512,12 +1664,14 @@
           finalText = `Запомнил! ${memExtract.added.join(", ")}. *(Проверить память: \`/memory\`.)*`;
           guarded = true;
           guardSource = "🧠 Память";
+          gptSteps.push(`🧠 Сохранено в профиль пользователя (IndexedDB)`);
           rescued = true;
         }
         if (!rescued && smalltalkHit) {
           finalText = smalltalkHit.text;
           guarded = true;
-          guardSource = "Локальный диалог";
+          guardSource = "💬 Диалог";
+          gptSteps.push(`💬 Распознана разговорная реплика → выбран естественный офлайн-ответ`);
           rescued = true;
         }
         if (!rescued && reasoner) {
@@ -1530,27 +1684,32 @@
             finalText = rr.answer;
             guarded = true;
             guardSource = "Граф знаний";
+            gptSteps.push(`🔗 Найден точный ответ в локальном графе знаний (${Math.round((rr.confidence || 0) * 100)}%)`);
             rescued = true;
           } else if (rr && rr.pred && rr.pred.best && rr.pred.tier !== "low") {
             finalText = rr.pred.best.answer;
             guarded = true;
             guardSource = "Bi-Encoder";
+            gptSteps.push(`🎯 Найден точный ответ через Bi-Encoder (${Math.round((rr.pred.confidence || 0) * 100)}%)`);
             rescued = true;
           }
         }
         if (!rescued) {
           const miss = (window.IskraNeural && window.IskraNeural.extractFocusEntities(text)) || [];
+          gptSteps.push(`⏹ Офлайн-остановка: чтобы не выдавать бред, заблокировал черновик Mini-GPT`);
           finalText =
             (miss.length
-              ? `Локальная Mini-GPT (440K) ещё не знает тему **«${miss.join(", ")}»** и при \`Temp=${state.gptOpts.temperature.toFixed(2)}\` начала выдавать бессвязные токены.\n\n`
-              : `Локальная Mini-GPT (440K) выдала бессвязный набор токенов (\`Temp=${state.gptOpts.temperature.toFixed(2)}\`, сработал **🛡 Анти-бред**).\n\n`) +
-            `- Рекомендуется **Temp 0.35–0.65** или режим **«Гибрид»**\n` +
-            `- Включите **«Сеть»**, чтобы автоматически получать связные ответы через бесплатный живой ИИ\n` +
-            `- Сырой вывод Mini-GPT можно посмотреть в X-Ray (кнопка ниже) или отключить галочку **🛡 Анти-бред**.`;
+              ? `Я пока не знаю тему **«${miss.join(", ")}»** в офлайн-базе, а локальная Mini-GPT (440K) выдала нерелевантный черновик *(скрыт защитой **🛡 Анти-бред**)*.`
+              : `Локальная Mini-GPT (440K) выдала бессвязный или не относящийся к вопросу черновик *(скрыт защитой **🛡 Анти-бред**)*.`) +
+            `\n\n- Включите **«Сеть»**, чтобы я ответил через живой ИИ и изучил тему\n` +
+            `- Или переключитесь на вкладку **«Гибрид»** / **«API»**\n` +
+            `- Сырой черновик Mini-GPT можно посмотреть в X-Ray (кнопка ниже).`;
           guarded = true;
           guardSource = "Защита (офлайн)";
         }
         res._rawGptText = rawDraft;
+      } else if (guardOn) {
+        gptSteps.push(`✅ Черновик прошёл проверку связности и релевантности!`);
       }
 
       botMsg.streaming = false;
@@ -1567,6 +1726,8 @@
         guarded,
         guardSource,
         guardReason,
+        thoughtSteps: gptSteps,
+        reasoning: liveReasoningText,
         rawGptText: guarded ? (res._rawGptText || res.text || "") : "",
       };
       recordChatTurnMemory(chat, text, finalText, { intent: "gpt" });
@@ -1719,19 +1880,30 @@
       return;
     }
 
-    // Helper for streaming a Live Free LLM response seamlessly right inside Hybrid mode!
-    const runHybridLiveLlm = async (statusLabel, queryForRag) => {
+    // Helper for streaming a Live Free LLM response seamlessly right inside Hybrid mode (with live thoughts!)
+    const runHybridLiveLlm = async (statusLabel, queryForRag, extraSteps) => {
       if (!state.internetEnabled || !freeApi) return false;
       state.generating = true;
       state.abortCtrl = { aborted: false };
       syncSendBtn();
 
+      const hSteps = [];
+      if (followInfo && followInfo.usedMemory && followInfo.note) hSteps.push(`🧠 ${followInfo.note}`);
+      hSteps.push(`🔍 Анализ: ${statusLabel}`);
+      if (Array.isArray(extraSteps)) extraSteps.forEach((s) => hSteps.push(s));
+      const memCnt = chatMemory ? chatMemory.countGlobalFacts(state.userMemory) : 0;
+      if (memCnt > 0) hSteps.push(`🧠 Учитываю профиль (${memCnt} фактов) и историю этого чата`);
+      const kbSize = encoder.kb.length + getMergedCustomKB().length;
+      hSteps.push(`📚 Ищу опоры (RAG) среди ${kbSize} тем локальной базы…`);
+
       const botMsg = {
         id: botMsgId,
         role: "bot",
-        text: `*(${statusLabel})*`,
+        text: `*(Формулирую ответ…)*`,
         sourceQuery: text,
         streaming: true,
+        liveThoughtTitle: "💭 Размышляю…",
+        liveThoughtSteps: hSteps.slice(),
         meta: null,
       };
       chat.messages.push(botMsg);
@@ -1739,31 +1911,54 @@
       chatContainer.appendChild(el);
       scrollToBottom();
 
+      const hT0 = Date.now();
       let liveAt = 0;
       let partial = "";
+      let partialReason = "";
       const live = await tryLiveFreeLlm(chat, queryForRag || text, {
         abortCtrl: state.abortCtrl,
         onStatus: (st) => {
-          const body = el.querySelector(".md-body");
-          if (body && !partial) body.innerHTML = `<p><em>${escHtml(st)}</em><span class="cursor-blink"></span></p>`;
+          hSteps.push(`↻ ${st}`);
+          updateLiveThought(el, `💭 ${st}`, hSteps, partialReason);
         },
-        onDelta: (soFar) => {
-          partial = soFar;
+        onDelta: (soFar, rSoFar) => {
+          if (soFar) partial = soFar;
+          if (rSoFar) partialReason = rSoFar;
           const now = Date.now();
           if (now - liveAt < 65) return;
           liveAt = now;
-          botMsg.text = soFar;
+          const sec = ((now - hT0) / 1000).toFixed(1);
+          if (partialReason) {
+            updateLiveThought(
+              el,
+              partial ? `💭 Продумал · пишу ответ (${sec} с)` : `💭 Размышляю… (${sec} с)`,
+              hSteps,
+              partialReason
+            );
+          }
           const body = el.querySelector(".md-body");
-          if (body) body.innerHTML = `${renderMarkdown(soFar)}<span class="cursor-blink"></span>`;
+          if (body && partial) {
+            botMsg.text = partial;
+            body.innerHTML = `${renderMarkdown(partial)}<span class="cursor-blink"></span>`;
+          }
           const distFromBottom = chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight;
-          if (distFromBottom < 160) scrollToBottom();
+          if (distFromBottom < 180) scrollToBottom();
         },
       });
 
       if (live && live.aborted) {
         botMsg.streaming = false;
         botMsg.text = partial || "*(Запрос остановлен пользователем.)*";
-        botMsg.meta = { kind: "api", providerName: "Живой ИИ", resolvedModel: "hybrid", elapsedMs: 0, aborted: true, ragUsed: [] };
+        botMsg.meta = {
+          kind: "api",
+          providerName: "Живой ИИ",
+          resolvedModel: "hybrid",
+          elapsedMs: Date.now() - hT0,
+          aborted: true,
+          thoughtSteps: hSteps,
+          reasoning: partialReason,
+          ragUsed: [],
+        };
         el.replaceWith(createMessageEl(botMsg));
         state.generating = false;
         state.abortCtrl = null;
@@ -1774,6 +1969,13 @@
       }
 
       if (live && live.res && live.res.ok) {
+        const usedRag = (live.ragInfo && live.ragInfo.used) || [];
+        if (usedRag.length) {
+          hSteps[hSteps.length - 1] = `📚 Локальный RAG: подтянуто ${usedRag.length} тем (${usedRag.map((u) => `«${u.title}» ${u.score}%`).join(", ")})`;
+        } else {
+          hSteps[hSteps.length - 1] = `📚 Локальный RAG: прямых заметок среди ${kbSize} тем нет — отвечаю знаниями модели`;
+        }
+        hSteps.push(`✅ Ответ сформирован через ${live.res.providerName || "ИИ"} (${((live.res.elapsedMs || 0) / 1000).toFixed(1)} с)`);
         botMsg.streaming = false;
         botMsg.text = live.res.text;
         botMsg.meta = {
@@ -1784,8 +1986,9 @@
           resolvedModel: live.res.resolvedModel,
           usage: live.res.usage,
           elapsedMs: live.res.elapsedMs,
-          reasoning: live.res.reasoning || "",
-          ragUsed: live.ragInfo && live.ragInfo.used ? live.ragInfo.used : [],
+          reasoning: live.res.reasoning || partialReason || "",
+          thoughtSteps: hSteps,
+          ragUsed: usedRag,
           usedFailover: Boolean(live.res.usedFailover),
           triedErrors: live.res.triedErrors || [],
         };
@@ -1864,19 +2067,20 @@
     const pred = (reasonedRes && reasonedRes.pred) || encoder.predict(effectiveQuery, mergedKB, predOpts);
     const missingEnts = (reasonedRes && reasonedRes.missingEntities) || pred.missingEntities || [];
     const isLowConfidence = (reasonedRes && reasonedRes.mode === "low") || pred.tier === "low" || !pred.best;
+    const isAmbiguousMed = !isLowConfidence && pred.confidence < 0.68 && !(pred.best && (pred.best.exact || pred.best._entityMatch === "title")) && !(reasonedRes && reasonedRes.mode === "direct");
 
-    // Unknown / missing-entity query while online -> 1) Free LLM with RAG + memory -> 2) Live Web Research + Adam learn!
-    if (isLowConfidence && state.internetEnabled) {
-      const okLlm = await runHybridLiveLlm(
-        missingEnts.length
-          ? `Темы «${missingEnts.join(", ")}» нет в локальной базе — спрашиваю живой ИИ…`
-          : "Ищу точный ответ через живой ИИ + память чата…",
-        effectiveQuery
-      );
+    // Unknown / missing-entity / ambiguous-med query while online -> 1) Free LLM with RAG + memory + live thoughts -> 2) Live Web Research!
+    if ((isLowConfidence || isAmbiguousMed) && state.internetEnabled) {
+      const reasonLbl = missingEnts.length
+        ? `Темы «${missingEnts.join(", ")}» нет в локальной базе — спрашиваю живой ИИ`
+        : (isAmbiguousMed
+            ? `Локальная уверенность невысокая (${Math.round(pred.confidence * 100)}%) — уточняю через живой ИИ`
+            : "Не нашёл точной карточки офлайн — спрашиваю живой ИИ");
+      const okLlm = await runHybridLiveLlm(reasonLbl, effectiveQuery);
       if (okLlm) return;
-
-      // Secondary online fallback: live auto-learn right from Wikipedia / GitHub / PyPI / npm / StackOverflow!
-      if (webLearner && typeof webLearner.researchItem === "function") {
+      if (isAmbiguousMed) {
+        // Fall through to local answer if online LLM failed
+      } else if (webLearner && typeof webLearner.researchItem === "function") {
         const lookupTopic = missingEnts.length
           ? missingEnts.map((e) => (e === "cpp" ? "C++" : (e === "csharp" ? "C#" : (e === "golang" ? "Go язык программирования" : e)))).join(" ")
           : effectiveQuery.replace(/^(?:а\s+)?(?:ты\s+)?(?:знаешь|слышал|расскажи|объясни)(?:\s+ли)?(?:\s+ты)?(?:\s+(?:про|о|что такое))?\s+/i, "").trim();
@@ -2006,6 +2210,26 @@
       chosenTitle = pred.best.title;
     }
 
+    const fallbackSteps = [];
+    if (state.reasoningEnabled) {
+      if (followInfo && followInfo.usedMemory && followInfo.note) fallbackSteps.push(`🧠 ${followInfo.note}`);
+      fallbackSteps.push(`🔍 Bi-Encoder: поиск по ${encoder.kb.length + mergedKB.length} темам (знакомых слов: ${Math.round((pred.knownRatio || 0) * 100)}%)`);
+      if (isLowConfidence) {
+        if (missingEnts.length) {
+          fallbackSteps.push(`🛡 Защита сущностей: «${missingEnts.join(", ")}» отсутствует в локальной базе — подмена заблокирована`);
+        } else {
+          fallbackSteps.push(`⏹ Уверенность ${Math.round((confVal || 0) * 100)}% ниже порога ${Math.round(((pred.thresholds && pred.thresholds.low) || 0.4) * 100)}% — воздержался от выдумки`);
+        }
+      } else if (pred.best) {
+        fallbackSteps.push(`✅ Выбрана тема «${pred.best.title}» (${Math.round((confVal || 0) * 100)}%, ${pred.best.topicLabel || "база"})`);
+      }
+    }
+    const rawThoughtSteps = isReasoned
+      ? reasonedRes.thoughtSteps
+      : (reasonedRes && Array.isArray(reasonedRes.thoughtSteps) && reasonedRes.thoughtSteps.length > 0
+          ? reasonedRes.thoughtSteps
+          : fallbackSteps);
+
     const botMsg = {
       id: botMsgId,
       role: "bot",
@@ -2026,7 +2250,7 @@
         latencyMs: latencyVal,
         reasoned: isReasoned,
         intentLabel: isReasoned ? reasonedRes.intentLabel : "",
-        thoughtSteps: isReasoned ? reasonedRes.thoughtSteps : (reasonedRes && reasonedRes.thoughtSteps ? reasonedRes.thoughtSteps : []),
+        thoughtSteps: rawThoughtSteps,
         usedNodes: isReasoned ? reasonedRes.usedNodes : [],
         linksFound: isReasoned ? reasonedRes.linksFound : [],
         graphStats: isReasoned ? reasonedRes.graphStats : null,
@@ -3898,6 +4122,12 @@
     };
     if (window.IllsuionAdmin) {
       mountAdmin();
+    } else if (typeof window.__ILLSUION_OTA_ADMIN_JS__ === "string" && window.__ILLSUION_OTA_ADMIN_JS__.length > 0) {
+      const s = document.createElement("script");
+      s.dataset.otaFile = "js/admin.js";
+      s.textContent = window.__ILLSUION_OTA_ADMIN_JS__ + "\n//# sourceURL=ota/js/admin.js";
+      document.body.appendChild(s);
+      mountAdmin();
     } else {
       const s = document.createElement("script");
       s.src = "js/admin.js";
@@ -3905,5 +4135,34 @@
       s.onerror = () => { if (appRootEl) appRootEl.classList.remove("admin-boot-hidden"); };
       document.body.appendChild(s);
     }
+  }
+
+  // Manual "Проверить обновление" button in sidebar (updates RIGHT INSIDE APK, no browser!)
+  const btnCheckUpdate = document.getElementById("btnCheckUpdate");
+  if (btnCheckUpdate && forceUpdater) {
+    btnCheckUpdate.addEventListener("click", async () => {
+      if (isMobile()) closeSidebar();
+      if (!state.internetEnabled) {
+        showToast("Включите «Сеть» для проверки обновлений");
+        return;
+      }
+      showToast("Проверяю обновления…");
+      const r = await forceUpdater.checkNow({
+        appConfig: APP_CFG,
+        showOptionalModal: true,
+        onForceLocked: () => { if (autoLearner) autoLearner.stop(); },
+      }, true);
+      if (!r || !r.ok) {
+        showToast("Не удалось проверить обновления (нет связи)");
+      } else if (!r.locked && !r.updateAvailable) {
+        const otaTag = APP_CFG.otaApplied ? " (OTA)" : "";
+        showToast(`✓ Установлена последняя версия v${APP_CFG.version}${otaTag}`);
+      }
+    });
+  }
+
+  // Signal OTA watchdog that boot succeeded cleanly!
+  if (typeof window.__ILLSUION_MARK_BOOT_OK__ === "function") {
+    window.__ILLSUION_MARK_BOOT_OK__();
   }
 })();

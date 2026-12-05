@@ -28,6 +28,8 @@ USER_APK_PATH = ROOT / "illsuion-gpt.apk"
 ADMIN_APK_PATH = ROOT / "illsuion-gpt-admin.apk"
 CLOUD_DB_PATH = ROOT / "db" / "knowledge_base.json"
 VERSION_JSON_PATH = ROOT / "db" / "version.json"
+OTA_USER_PATH = ROOT / "db" / "ota_bundle_user.json"
+OTA_ADMIN_PATH = ROOT / "db" / "ota_bundle_admin.json"
 
 PORT = int(os.environ.get("PORT", sys.argv[1] if len(sys.argv) > 1 else "8000"))
 MAX_PROXY_BYTES = 1200 * 1024
@@ -175,7 +177,7 @@ def _build_preview_html(is_admin: bool = False) -> bytes:
         mb = USER_APK_PATH.stat().st_size / (1024 * 1024)
         buttons.append(
             f'<a class="apk-dl-btn" href="illsuion-gpt.apk" download="illsuion-gpt.apk" '
-            f'title="Скачать illsuion gpt APK для пользователей (v2.5.0)">'
+            f'title="Скачать illsuion gpt APK для пользователей (v2.6.0)">'
             f'{dl_icon}<span>APK</span><span class="apk-dl-size">· {mb:.2f} МБ</span></a>'
         )
     if ADMIN_APK_PATH.exists():
@@ -271,6 +273,12 @@ class IllsuionHandler(http.server.SimpleHTTPRequestHandler):
         if p == "/db/version.json":
             self._serve_file(VERSION_JSON_PATH, "application/json; charset=utf-8", None, head_only)
             return True
+        if p == "/db/ota_bundle_user.json":
+            self._serve_file(OTA_USER_PATH, "application/json; charset=utf-8", None, head_only)
+            return True
+        if p == "/db/ota_bundle_admin.json":
+            self._serve_file(OTA_ADMIN_PATH, "application/json; charset=utf-8", None, head_only)
+            return True
         if p == "/js/app_config.js":
             params = parse_qs(parts.query)
             if (params.get("admin") or ["0"])[0] in ("1", "true", "yes"):
@@ -360,7 +368,7 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
 def main():
     with ThreadingHTTPServer(("0.0.0.0", PORT), IllsuionHandler) as httpd:
-        print(f"illsuion gpt v2.5.0 preview serving {ASSETS_DIR} on http://0.0.0.0:{PORT}", flush=True)
+        print(f"illsuion gpt v2.6.0 preview serving {ASSETS_DIR} on http://0.0.0.0:{PORT}", flush=True)
         httpd.serve_forever()
 
 

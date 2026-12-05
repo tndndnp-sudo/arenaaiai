@@ -393,10 +393,23 @@
       const focusEnts = typeof neural.extractFocusEntities === "function" ? neural.extractFocusEntities(clauseText) : [];
       const knownSet = neural.KNOWN_ENTITIES || null;
       const hasEnt = typeof neural.hasWholeEntity === "function" ? neural.hasWholeEntity : ((s, e) => s && s.has(e));
+      const isDisamb = typeof neural.isDisambiguationText === "function" ? neural.isDisambiguationText : (() => false);
+
+      // v2.6 Scale vector cosine by query vocabulary coverage so unknown slang ("эй алло")
+      // NEVER matches random Wikipedia / Einstein nodes via 96D geometry noise!
+      let qKnownCov = 1.0;
+      if (typeof encoder.encode === "function") {
+        try {
+          const qe = encoder.encode(clauseText);
+          qKnownCov = Math.min(1.0, 0.22 + 0.78 * qe.knownRatio);
+          if (qe.knownRatio < 0.25) qKnownCov *= qe.knownRatio / 0.25;
+        } catch (_) {}
+      }
 
       const best = [];
       for (let i = 0; i < N; i++) {
-        const cos = (hasQVec && hasProto[i]) ? cosineFlat(qVec, protoFlat, i * DIM, DIM) : 0;
+        const rawCos = (hasQVec && hasProto[i]) ? cosineFlat(qVec, protoFlat, i * DIM, DIM) : 0;
+        const cos = rawCos * qKnownCov;
         const lex = Math.min(1.0, lexScores[i] / normDenom);
         let exactBonus = 0;
         if (qNormStr.length >= 3) {
@@ -405,8 +418,18 @@
           else if (nt.length >= 4 && (qNormStr.includes(nt) || nt.includes(qNormStr))) exactBonus = 0.16;
         }
         let combined = hasQVec
-          ? (cos * 0.62 + lex * 0.44 + exactBonus)
+          ? (cos * 0.60 + lex * 0.48 + exactBonus)
           : (lex * 0.85 + exactBonus);
+
+        // Require at least minimal lexical evidence when query has content stems
+        // (eliminates random Wikipedia article collisions in 2,000+ node KBs!)
+        if (qStems.length > 0 && lex === 0 && exactBonus === 0 && focusEnts.length === 0) {
+          const isAuto = String(nodes[i].id || "").startsWith("auto_");
+          combined = Math.min(isAuto ? 0.24 : 0.31, combined * 0.60);
+        }
+        if (exactBonus === 0 && isDisamb(nodes[i].answer)) {
+          combined *= 0.62;
+        }
 
         // v2.5 Distinct-Entity Alignment Guard inside Reasoning Graph!
         if (focusEnts.length > 0) {
@@ -628,10 +651,13 @@
       const basePred = encoder.predict(query, allCustomKB, predictOpts);
       const synthesisEnabled = !opts || opts.enableReasoning !== false;
 
-      // Keep crisp greetings / tiny meta replies direct and natural
+      // Keep crisp greetings / jokes / casual meta replies direct (never "synthesize" 3 greetings!)
       if (
         !synthesisEnabled ||
-        (basePred.best && SIMPLE_DIRECT_IDS.has(basePred.best.id) && norm(query).split(/\s+/).length <= 5)
+        (basePred.best &&
+          basePred.tier !== "low" &&
+          (SIMPLE_DIRECT_IDS.has(basePred.best.id) || /^(?:greet_|en_hello|en_bye|fun_joke|fun_riddle|fun_compliment)/.test(basePred.best.id)) &&
+          norm(query).split(/\s+/).length <= 7)
       ) {
         return {
           mode: "direct",
@@ -698,12 +724,21 @@
         primaryHits.sort((a, b) => b.score - a.score);
       }
 
-      // Strict missing-entity guard: if the user asked about a specific entity (e.g. Kotlin, Go, Swift)
-      // that is NOT present in our local DB at all, report mode="low" honestly instead of substituting Rust!
+      // Strict anti-hallucination gate (v2.6):
+      // 1) Missing explicit entity -> honest low.
+      // 2) If Bi-Encoder returned tier="low", ONLY allow graph synthesis when Hop-1 has REAL lexical overlap
+      //    (prevents "эй алло" or "сделай домашку" from synthesizing random Einstein / France articles!).
       const missingEntities = Array.isArray(basePred.missingEntities) ? basePred.missingEntities : [];
-      const topScore = Math.max(basePred.confidence || 0, primaryHits[0] ? primaryHits[0].score : 0);
+      const topHit = primaryHits[0] || null;
+      const topScore = Math.max(basePred.confidence || 0, topHit ? topHit.score : 0);
+      const strongLexHit = Boolean(topHit && topHit.lex >= 0.24 && topHit.score >= 0.48);
+      const strongCompare = (plan.intent === "compare" || plan.intent === "relation") && primaryHits.length >= 2 && primaryHits[0].lex >= 0.18 && primaryHits[1].lex >= 0.18;
       const isMissingOnlySingle = missingEntities.length > 0 && basePred.focusEntities && basePred.focusEntities.length === missingEntities.length && topScore < 0.55;
-      if (isMissingOnlySingle || primaryHits.length === 0 || (basePred.tier === "low" && topScore < 0.37 && primaryHits.length < 2)) {
+      if (
+        isMissingOnlySingle ||
+        primaryHits.length === 0 ||
+        (basePred.tier === "low" && !strongLexHit && !strongCompare)
+      ) {
         return {
           mode: "low",
           pred: basePred,
@@ -711,8 +746,8 @@
           thoughtSteps: [
             ...thoughtSteps,
             missingEntities.length
-              ? `3. Защита от подмены сущностей: тема «${missingEntities.join(", ")}» пока отсутствует в локальной базе (${nodes.length} тем) — не подменяю её другой темой.`
-              : `3. В графе (${nodes.length} тем) не нашлось надёжных опорных узлов (макс. близость ${Math.round(topScore * 100)}%). Чтобы не выдумывать, лучше обратиться к живому ИИ или интернету.`,
+              ? `🛡 Защита от подмены: тема «${missingEntities.join(", ")}» отсутствует в локальной базе (${nodes.length} тем) — не подменяю другой темой.`
+              : `🛡 Проверка точности: в локальной базе (${nodes.length} тем) нет надёжного совпадения (уверенность ${Math.round((basePred.confidence || 0) * 100)}%, знание слов ${Math.round((basePred.knownRatio || 0) * 100)}%) — не склеиваю случайные статьи.`,
           ],
           graphStats: { nodes: nodes.length, edges: approxEdges },
         };
@@ -724,8 +759,11 @@
         primaryHits.slice(0, 4).map((h) => `«${capTitle(nodes[h.idx].title)}» (${Math.round(Math.min(0.99, h.score) * 100)}%)`).join(", ") + "."
       );
 
-      // Hop 2: Graph expansion — find bridges & connected neighbors!
-      const neighbors = findNeighborsAndBridges(primaryIdxs.slice(0, 2), 3);
+      // Hop 2: Graph expansion — ONLY keep genuinely meaningful bridges/neighbors (no noisy single-word Wikipedia junk!)
+      const rawNeighbors = findNeighborsAndBridges(primaryIdxs.slice(0, 2), 4);
+      const neighbors = rawNeighbors
+        .filter((nb) => nb.score >= 0.45 && ((nb.sharedLabels && nb.sharedLabels.length >= 2) || nb.score >= 0.58))
+        .slice(0, 3);
       const linksFound = [];
       if (primaryIdxs.length >= 2) {
         const directLk = pairLinkStrength(primaryIdxs[0], primaryIdxs[1]);

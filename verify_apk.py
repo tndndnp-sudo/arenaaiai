@@ -28,15 +28,15 @@ EXPECTED_EDITIONS = {
     "illsuion-gpt.apk": {
         "pkg": "com.illsuion.gpt",
         "app_name": "illsuion gpt",
-        "ver_code": "8",
-        "ver_name": "2.5.0",
+        "ver_code": "9",
+        "ver_name": "2.6.0",
         "is_admin": False,
     },
     "illsuion-gpt-admin.apk": {
         "pkg": "com.illsuion.gpt.admin",
         "app_name": "illsuion gpt Admin",
-        "ver_code": "8",
-        "ver_name": "2.5.0-admin",
+        "ver_code": "9",
+        "ver_name": "2.6.0-admin",
         "is_admin": True,
     },
 }
@@ -67,6 +67,7 @@ def check_zip_and_alignment(raw: bytes, is_admin: bool):
             "assets/index.html",
             "assets/styles.css",
             "assets/js/app_config.js",
+            "assets/js/ota_boot.js",
             "assets/js/storage_db.js",
             "assets/js/updater.js",
             "assets/js/reasoning_engine.js",
@@ -113,7 +114,11 @@ def check_manifest_and_resources(apk: APK, exp: dict):
     expected_main = f"{exp['pkg']}.MainActivity"
     assert apk.get_main_activity() == expected_main, f"Bad main activity: {apk.get_main_activity()}"
     perms = set(apk.get_permissions())
-    expected_perms = {"android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE"}
+    expected_perms = {
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.REQUEST_INSTALL_PACKAGES",
+    }
     assert perms == expected_perms, f"Unexpected permissions: {perms}"
     assert apk.get_app_name() == exp["app_name"], f"Bad app_name: {apk.get_app_name()!r}"
 
@@ -315,6 +320,36 @@ def verify_one(apk_path: Path):
     print(f"ALL 5 CHECKS PASSED FOR {apk_path.name}!")
 
 
+def verify_ota_bundles():
+    import json
+    vj = Path("db/version.json")
+    if not vj.exists():
+        return
+    manifest = json.loads(vj.read_text(encoding="utf-8"))
+    print("\n=== Verifying In-App OTA Bundles & db/version.json ===")
+    assert manifest.get("latest_version_code") == 9, f"Expected version_code 9, got {manifest.get('latest_version_code')}"
+    assert manifest.get("latest_version_name") == "2.6.0", f"Expected 2.6.0, got {manifest.get('latest_version_name')}"
+    for ed in ("user", "admin"):
+        bp = Path(f"db/ota_bundle_{ed}.json")
+        assert bp.exists(), f"Missing OTA bundle: {bp}"
+        raw = bp.read_bytes()
+        sha = hashlib.sha256(raw).hexdigest()
+        assert sha == manifest.get(f"ota_{ed}_sha256"), f"SHA-256 mismatch for {bp}"
+        assert len(raw) == manifest.get(f"ota_{ed}_size"), f"Size mismatch for {bp}"
+        data = json.loads(raw.decode("utf-8"))
+        assert data.get("edition") == ed
+        assert data.get("versionCode") == 9
+        assert "css" in data and len(data["css"]) > 1000
+        assert "bodyHtml" in data and len(data["bodyHtml"]) > 500
+        scripts = data.get("scripts") or {}
+        assert "model/model_bundle.js" not in scripts, "model_bundle.js must stay embedded in APK!"
+        if ed == "user":
+            assert "js/admin.js" not in scripts, "SECURITY: js/admin.js leaked into user OTA bundle!"
+        else:
+            assert "js/admin.js" in scripts and len(scripts["js/admin.js"]) > 500
+        print(f"  OK — {bp} ({len(raw)/1024:.1f} KB, {len(scripts)} scripts, sha256={sha[:16]}...)")
+
+
 def main():
     targets = [Path(a) for a in sys.argv[1:]] if len(sys.argv) > 1 else [
         Path("illsuion-gpt.apk"),
@@ -322,7 +357,8 @@ def main():
     ]
     for t in targets:
         verify_one(t)
-    print(f"\nVERIFIED {len(targets)} APK(s) SUCCESSFULLY!")
+    verify_ota_bundles()
+    print(f"\nVERIFIED {len(targets)} APK(s) + OTA BUNDLES SUCCESSFULLY!")
 
 
 if __name__ == "__main__":

@@ -272,6 +272,82 @@
     return { ok: score >= 0.56, score, reasons };
   }
 
+  /**
+   * v2.6 Semantic & Lexical Relevance Check for Mini-GPT (440K) replies.
+   * Catches grammatically clean OFF-TOPIC hallucinations (e.g. answering "ой бляя"
+   * or "помоги с домашкой" with "ООП строит программу из объектов...").
+   */
+  function assessGptRelevance(prompt, reply, encoder) {
+    const pRaw = String(prompt || "").trim();
+    const rRaw = String(reply || "").trim();
+    if (!pRaw || !rRaw || rRaw.length < 4) return { ok: false, score: 0, reason: "empty" };
+
+    // Focus-entity check: if prompt asks about a specific entity (python, rust, docker, kotlin...),
+    // reply MUST mention it (not talk about another random topic!)
+    const fEnts = extractFocusEntities(pRaw);
+    if (fEnts.length > 0) {
+      const rEnts = tokenizeEntities(rRaw);
+      const hitCount = fEnts.filter((e) => hasWholeEntity(rEnts, e)).length;
+      if (hitCount === 0) {
+        return { ok: false, score: 0.12, reason: `offtopic_entity:${fEnts[0]}` };
+      }
+    }
+
+    // Content-word overlap (3+ char stems)
+    const pWords = tokenizeWords(normalizeText(pRaw)).filter((w) => w.length >= 4 && !WRAPPER_SKIP.has(w));
+    const rNorm = normalizeText(rRaw);
+    const rWords = tokenizeWords(rNorm);
+    let lexHits = 0;
+    for (const pw of pWords) {
+      const pref = pw.slice(0, Math.min(pw.length, 4));
+      if (rWords.some((rw) => rw === pw || (rw.length >= 4 && rw.startsWith(pref)))) lexHits++;
+    }
+    const lexRatio = pWords.length > 0 ? lexHits / pWords.length : 0;
+
+    // Cosine similarity in Bi-Encoder's 96D space
+    let cos = 0;
+    let knownRatio = 1;
+    if (encoder && typeof encoder.encode === "function") {
+      try {
+        const ep = encoder.encode(pRaw);
+        const er = encoder.encode(rRaw.slice(0, 320));
+        knownRatio = ep.knownRatio;
+        if (ep.hasFeatures && er.hasFeatures) {
+          let d = 0;
+          for (let i = 0; i < ep.z.length; i++) d += ep.z[i] * er.z[i];
+          cos = Math.max(0, Math.min(1, d));
+        }
+      } catch (_) {}
+    }
+
+    // Also reject broken sentence-start fragments like "ОП строит программу..." (missing first letter!)
+    if (/^[А-ЯЁ]{2}\s+[а-яё]{4,}/.test(rRaw) && !/^(?:ИИ|ОС|ПК|БД|РФ|США|ЕС|ООН|ДНК|РНК|КПД|ЭДС|ЖК|АТФ)\b/.test(rRaw)) {
+      return { ok: false, score: 0.15, reason: "clipped_start" };
+    }
+
+    const score = Math.max(0, Math.min(1, cos * 0.65 + lexRatio * 0.55));
+    // Allow identity prompt ("кто ты" -> "Я illsuion gpt...") cleanly
+    const isIdentityOk = /^(?:кто ты|ты кто|как тебя зовут|что ты такое|привет)/i.test(pRaw) && /(?:illsuion gpt|привет|здравствуй)/i.test(rRaw);
+    if (isIdentityOk) return { ok: true, score: 0.95, reason: "identity" };
+
+    // If prompt had mostly unknown words or zero overlap + weak cosine -> off-topic!
+    if (knownRatio < 0.35 && lexHits === 0) {
+      return { ok: false, score: Math.min(0.25, score), reason: "unknown_prompt" };
+    }
+    if (pWords.length >= 1 && lexHits === 0 && cos < 0.56) {
+      return { ok: false, score, reason: `offtopic_cos:${cos.toFixed(2)}` };
+    }
+    if (score < 0.36) {
+      return { ok: false, score, reason: `low_rel:${score.toFixed(2)}` };
+    }
+    return { ok: true, score, reason: "ok" };
+  }
+
+  function isDisambiguationText(ans) {
+    const head = String(ans || "").slice(0, 220).toLowerCase();
+    return /(?:многозначный термин|может означать:|список значений|значения в википедии|may refer to:)/.test(head);
+  }
+
   // ---------- Base64 -> Int8 -> Float32 dequantization ----------
   function decodeBase64Bytes(b64) {
     if (typeof atob === "function") {
@@ -690,9 +766,19 @@
         if (ce.prototype && ce.prototype.length === Dp && enc.hasFeatures) {
           cos = dotVec(enc.z, ce.prototype, 0, Dp);
         }
-        const score = exact
+        // v2.6 Anti-Hallucination Gate for large (2,000+) auto-learned Wikipedia/npm/PyPI KBs:
+        // In 96D space a random article can get cos ~0.58-0.66 with ZERO shared words!
+        // Require real lexical/keyword overlap unless exact match.
+        const hasLexEvidence = exact || bestLex >= 0.09 || kwScore >= 0.18;
+        const covFactor = Math.min(1.0, 0.25 + 0.75 * enc.knownRatio);
+        let score = exact
           ? 0.99
-          : Math.max(cos * 0.96, bestLex * 0.92, kwScore, 0.55 * cos + 0.50 * bestLex);
+          : (hasLexEvidence
+              ? Math.max(cos * 0.90 * covFactor, bestLex * 0.92, kwScore, 0.52 * cos * covFactor + 0.52 * bestLex)
+              : Math.min(ce.autoLearned ? 0.24 : 0.30, cos * 0.42 * covFactor));
+        if (!exact && isDisambiguationText(ce.answer)) {
+          score *= 0.62;
+        }
         candidates.push({
           isCustom: true,
           isCloud: Boolean(ce.isCloud),
@@ -1430,6 +1516,8 @@
     hasWholeEntity,
     rebrandText,
     assessGptCoherence,
+    assessGptRelevance,
+    isDisambiguationText,
     KNOWN_ENTITIES,
     SemanticEncoderEngine,
     MiniGPTEngine,

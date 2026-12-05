@@ -21,6 +21,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import struct
 import zlib
 from pathlib import Path
@@ -39,17 +40,17 @@ ANDROID_ASSETS = ROOT / "android" / "app" / "src" / "main" / "assets"
 ANDROID_ADMIN_ASSETS = ROOT / "android" / "app" / "src" / "admin" / "assets"
 CACHE_DIR = ROOT / ".cache"
 
-VERSION_CODE = 8
-VERSION_NAME = "2.5.0"
-MIN_REQUIRED_VERSION_CODE = 8
+VERSION_CODE = 9
+VERSION_NAME = "2.6.0"
+MIN_REQUIRED_VERSION_CODE = 9
+MIN_NATIVE_VERSION_CODE = 9
 RELEASE_REPO = "tndndnp-sudo/arenaaiai"
 RELEASE_BRANCH = "arena/18f50696-arenaaiai"
 RELEASE_CHANGELOG = (
-    "v2.5.0: 🧠 Полноценная память чата и профиль пользователя (/memory, местоимения «он/она», «а чем он лучше rust?», «а go?», «объясни проще», «о чём мы говорили?»), "
-    "🎯 защита от подмены сущностей (Python больше не путается с Rust, PHP с pH, Java с JS, C++ и Go определяются точно + исправлен NaN% на чипах тем), "
-    "🌐 умный живой Гибрид (для свободных/новых вопросов и кода автоматически подключает бесплатный живой ИИ с памятью + RAG из вашей базы и веб-поиск), "
-    "🛡 Mini-GPT Анти-бред (переименовано «Я Искра» → «illsuion gpt», безопасный Temp 0.50, автоматическая замена шумного вывода), "
-    "✨ уведомления о волнах обучения перенесены вверх и больше не перекрывают поле ввода."
+    "v2.6.0: ⚡ Обновления прямо внутри APK (без перехода в браузер! Встроенный OTA-движок с SHA-256 проверкой, прогресс-баром, автооткатом и сохранением всех 2226+ тем; также кнопка «Обновления» в меню и нативный PackageInstaller для Gradle-сборок), "
+    "🌑 полноценная тёмная тема по умолчанию (включая тёмные системные панели Android и окно обновления; переключатель светлой/тёмной темы сохранён), "
+    "💭 живой видимый процесс рассуждений (открыт по умолчанию во всех режимах: шаги анализа, RAG-источники, таймер и поток <think>/reasoning в реальном времени), "
+    "🛡 усиленная защита от бреда (жёсткий фильтр релевантности для Mini-GPT с буферизацией без мелькания шума, отсечение ложных косинусных совпадений в авто-изученной базе и вики-дизамбигуаций, чистый ответ на разговорные реплики)."
 )
 MIN_SDK = 24       # Android 7.0+
 TARGET_SDK = 34    # Android 14 (avoids forced API 35 edge-to-edge overlap)
@@ -382,6 +383,10 @@ def build_android_manifest_axml(pkg_name: str = PKG_NAME, version_name: str = VE
     emit_end_elem("uses-permission")
     emit_start_elem("uses-permission", [
         (True, "name", TYPE_STRING, "android.permission.ACCESS_NETWORK_STATE"),
+    ])
+    emit_end_elem("uses-permission")
+    emit_start_elem("uses-permission", [
+        (True, "name", TYPE_STRING, "android.permission.REQUEST_INSTALL_PACKAGES"),
     ])
     emit_end_elem("uses-permission")
 
@@ -800,22 +805,22 @@ class DexAssembler:
         # ---- Method 2: onCreate(Bundle)V  (regs=6, ins=2: p0=v4 this, p1=v5 savedInstanceState, outs=2) ----
         c_oc = []
         c_oc += inv_super([4, 5], M_ACT_ONCREATE)
-        # Window styling: warm alabaster #F7F6F2 with dark status/nav bar icons
+        # Window styling: refined dark charcoal #0E1015 with crisp light status/nav bar icons
         c_oc += inv_virtual([4], M_ACT_GETWIN)
         c_oc += op_move_result_object(0)                  # v0 = window
-        c_oc += op_const32(1, 0xFFF7F6F2)                 # v1 = 0xFFF7F6F2 (warm light bg)
+        c_oc += op_const32(1, 0xFF0E1015)                 # v1 = 0xFF0E1015 (v2.6 default dark bg)
         c_oc += inv_virtual([0, 1], M_WIN_STATUS)
         c_oc += inv_virtual([0, 1], M_WIN_NAV)
         c_oc += inv_virtual([0], M_WIN_DECOR)
         c_oc += op_move_result_object(2)                  # v2 = decorView
-        c_oc += op_const16(3, 0x2010)                     # LIGHT_STATUS_BAR | LIGHT_NAVIGATION_BAR
+        c_oc += op_const16(3, 0x0000)                     # light system bar icons on dark background
         c_oc += inv_virtual([2, 3], M_VIEW_SYSUI)
 
         # WebView wv = new WebView(this)
         c_oc += op_new_instance(0, WV)
         c_oc += inv_direct([0, 4], M_WV_INIT)             # v0 = webView
         c_oc += op_iput_object(0, 4, F_WV)                # this.webView = v0
-        c_oc += inv_virtual([0, 1], M_WV_BG)              # setBackgroundColor(0xFFF7F6F2)
+        c_oc += inv_virtual([0, 1], M_WV_BG)              # setBackgroundColor(0xFF0E1015)
         c_oc += op_const4(2, 2)                           # View.OVER_SCROLL_NEVER = 2
         c_oc += inv_virtual([0, 2], M_VIEW_OVERSCROLL)
 
@@ -1509,23 +1514,109 @@ def build_edition(ed: dict, key, cert) -> Path:
     return out_apk
 
 
+OTA_SCRIPT_ORDER = [
+    "js/storage_db.js",
+    "js/updater.js",
+    "model/model_bundle.js",
+    "js/neural_engine.js",
+    "js/reasoning_engine.js",
+    "js/chat_memory.js",
+    "js/tools.js",
+    "js/web_learner.js",
+    "js/cloud_sync.js",
+    "js/auto_learner.js",
+    "js/free_apis.js",
+    "js/app.js",
+]
+
+
+def _extract_body_html(index_html: str) -> str:
+    """Return inner HTML of <body> with external bootstrap <script> tags stripped."""
+    m = re.search(r"<body[^>]*>(.*)</body>", index_html, flags=re.IGNORECASE | re.DOTALL)
+    inner = m.group(1) if m else index_html
+    inner = re.sub(r"<script\b[^>]*>.*?</script>", "", inner, flags=re.IGNORECASE | re.DOTALL)
+    return inner.strip()
+
+
+def write_ota_bundles(built_at: str) -> dict[str, dict]:
+    """Generate SHA-256-verified in-app OTA JSON bundles (excluding heavy model_bundle.js)."""
+    index_html = (ANDROID_ASSETS / "index.html").read_text(encoding="utf-8")
+    styles_css = (ANDROID_ASSETS / "styles.css").read_text(encoding="utf-8")
+    body_html = _extract_body_html(index_html)
+
+    base_scripts: dict[str, str] = {}
+    for rel in OTA_SCRIPT_ORDER:
+        if rel == "model/model_bundle.js":
+            continue
+        p = ANDROID_ASSETS / rel
+        if not p.exists():
+            raise FileNotFoundError(f"Missing OTA asset: {p}")
+        base_scripts[rel] = p.read_text(encoding="utf-8")
+
+    db_dir = ROOT / "db"
+    db_dir.mkdir(parents=True, exist_ok=True)
+    out_info: dict[str, dict] = {}
+
+    for edition in ("user", "admin"):
+        scripts = dict(base_scripts)
+        if edition == "admin":
+            admin_js_path = ANDROID_ADMIN_ASSETS / "js" / "admin.js"
+            if not admin_js_path.exists():
+                raise FileNotFoundError(f"Missing admin OTA script: {admin_js_path}")
+            scripts["js/admin.js"] = admin_js_path.read_text(encoding="utf-8")
+        else:
+            # Strict edition isolation: NEVER ship admin.js in user OTA bundle!
+            scripts.pop("js/admin.js", None)
+
+        payload = {
+            "schema": 1,
+            "version": VERSION_NAME,
+            "versionCode": VERSION_CODE,
+            "edition": edition,
+            "builtAt": built_at,
+            "css": styles_css,
+            "bodyHtml": body_html,
+            "scriptOrder": list(OTA_SCRIPT_ORDER),
+            "scripts": scripts,
+        }
+        raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        fname = f"ota_bundle_{edition}.json"
+        out_p = db_dir / fname
+        out_p.write_bytes(raw)
+        sha = hashlib.sha256(raw).hexdigest()
+        out_info[edition] = {"path": out_p, "name": fname, "size": len(raw), "sha256": sha}
+        print(f"Generated OTA bundle: db/{fname} ({len(raw) / 1024:.1f} KB, sha256={sha[:16]}...)")
+
+    return out_info
+
+
 def write_version_manifest(built_paths: dict[str, Path]) -> Path:
-    """Auto-generate db/version.json consumed by js/updater.js for mandatory force-updates."""
+    """Auto-generate db/version.json + db/ota_bundle_{user,admin}.json consumed by js/updater.js."""
     user_p = built_paths["user"]
     admin_p = built_paths["admin"]
     user_bytes = user_p.read_bytes()
     admin_bytes = admin_p.read_bytes()
     raw_base = f"https://raw.githubusercontent.com/{RELEASE_REPO}/{RELEASE_BRANCH}"
+    released_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    ota_info = write_ota_bundles(released_at)
 
     manifest = {
-        "schema": 1,
+        "schema": 2,
         "latest_version_code": VERSION_CODE,
         "latest_version_name": VERSION_NAME,
         "min_required_version_code": MIN_REQUIRED_VERSION_CODE,
+        "min_native_version_code": MIN_NATIVE_VERSION_CODE,
         "force_update": True,
-        "title": "Срочное обновление",
+        "title": "Обновление illsuion gpt",
         "changelog": RELEASE_CHANGELOG,
-        "released_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "released_at": released_at,
+        "ota_user_url": f"{raw_base}/db/{ota_info['user']['name']}",
+        "ota_user_size": ota_info["user"]["size"],
+        "ota_user_sha256": ota_info["user"]["sha256"],
+        "ota_admin_url": f"{raw_base}/db/{ota_info['admin']['name']}",
+        "ota_admin_size": ota_info["admin"]["size"],
+        "ota_admin_sha256": ota_info["admin"]["sha256"],
         "user_apk_url": f"{raw_base}/{user_p.name}",
         "user_apk_size": len(user_bytes),
         "user_apk_sha256": hashlib.sha256(user_bytes).hexdigest(),
@@ -1536,7 +1627,7 @@ def write_version_manifest(built_paths: dict[str, Path]) -> Path:
     out_path = ROOT / "db" / "version.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"\nGenerated update manifest: {out_path.relative_to(ROOT)} (v{VERSION_NAME}, code={VERSION_CODE}, force=true)")
+    print(f"\nGenerated update manifest: {out_path.relative_to(ROOT)} (v{VERSION_NAME}, code={VERSION_CODE}, min_native={MIN_NATIVE_VERSION_CODE}, force=true)")
     return out_path
 
 

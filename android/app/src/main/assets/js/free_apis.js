@@ -456,9 +456,9 @@
   // ---------- Strip / split <think>...</think> reasoning tags safely ----------
   function splitThinkTags(rawText) {
     const s = String(rawText || "");
-    if (!s.includes("<think>")) return { content: s, thinking: "" };
+    if (!/<think>/i.test(s)) return { content: s, thinking: "" };
     const thinks = [];
-    const cleaned = s.replace(/<think>([\s\S]*?)(?:<\/think>|$)/g, (_, inner) => {
+    const cleaned = s.replace(/<think>([\s\S]*?)(?:<\/think>|$)/gi, (_, inner) => {
       if (inner && inner.trim()) thinks.push(inner.trim());
       return "";
     }).trim();
@@ -580,14 +580,20 @@
           const ch = obj.choices && obj.choices[0];
           if (!ch) continue;
           const d = ch.delta || ch.message || {};
-          if (typeof d.reasoning_content === "string") reasoning += d.reasoning_content;
-          else if (typeof d.reasoning === "string") reasoning += d.reasoning;
-          if (typeof d.content === "string" && d.content.length > 0) {
-            content += d.content;
-            if (onDelta) {
-              const split = splitThinkTags(content);
-              onDelta(split.content || (split.thinking ? "*(размышляет…)*" : ""), split.thinking || reasoning);
-            }
+          let gotReasoning = false;
+          if (typeof d.reasoning_content === "string" && d.reasoning_content.length > 0) {
+            reasoning += d.reasoning_content;
+            gotReasoning = true;
+          } else if (typeof d.reasoning === "string" && d.reasoning.length > 0) {
+            reasoning += d.reasoning;
+            gotReasoning = true;
+          }
+          const gotContent = typeof d.content === "string" && d.content.length > 0;
+          if (gotContent) content += d.content;
+          if (onDelta && (gotContent || gotReasoning)) {
+            const split = splitThinkTags(content);
+            const fullThinking = [reasoning.trim(), split.thinking.trim()].filter(Boolean).join("\n\n");
+            onDelta(split.content || "", fullThinking);
           }
         }
       }

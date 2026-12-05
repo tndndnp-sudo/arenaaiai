@@ -177,7 +177,7 @@ def _build_preview_html(is_admin: bool = False) -> bytes:
         mb = USER_APK_PATH.stat().st_size / (1024 * 1024)
         buttons.append(
             f'<a class="apk-dl-btn" href="illsuion-gpt.apk" download="illsuion-gpt.apk" '
-            f'title="Скачать illsuion gpt APK для пользователей (v2.7.0)">'
+            f'title="Скачать illsuion gpt APK для пользователей (v2.7.1)">'
             f'{dl_icon}<span>APK</span><span class="apk-dl-size">· {mb:.2f} МБ</span></a>'
         )
     if ADMIN_APK_PATH.exists():
@@ -368,7 +368,7 @@ class ThreadingHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
 def main():
     with ThreadingHTTPServer(("0.0.0.0", PORT), IllsuionHandler) as httpd:
-        print(f"illsuion gpt v2.7.0 preview serving {ASSETS_DIR} on http://0.0.0.0:{PORT}", flush=True)
+        print(f"illsuion gpt v2.7.1 preview serving {ASSETS_DIR} on http://0.0.0.0:{PORT}", flush=True)
         httpd.serve_forever()
 
 

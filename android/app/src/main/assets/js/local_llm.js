@@ -1,22 +1,21 @@
 /**
- * illsuion gpt — On-Device Open-Weight Local LLM Engine (v2.7.0)
+ * illsuion gpt — On-Device Local LLM Engine: Qwen 3 1.7B (v2.7.1)
  * -----------------------------------------------------------------------------
- * Runs REAL open-weight GGUF language models (Qwen2.5, Qwen3, SmolLM2, Llama 3.2,
- * Gemma 3, LFM 2.5, or ANY user-supplied .gguf URL / phone file) directly on
- * the device via @wllama/wllama (llama.cpp compiled to WebAssembly).
+ * Runs the standard open-weight Qwen 3 1.7B (Q4_K_M GGUF, ~1.28 GB) directly
+ * on the user's device via @wllama/wllama 4.0.0 (llama.cpp compiled to WASM).
  *
- *   • ZERO API keys, ZERO accounts, ZERO server prompts injected.
+ *   • Single curated model: Qwen 3 1.7B (standard weights, Apache 2.0).
+ *   • ZERO API keys, ZERO accounts, ZERO app-level system prompt by default.
+ *   • Live real-time download telemetry: downloaded MB/GB, total size, 0.1%
+ *     precision, smoothed speed (MB/s), elapsed time & ETA.
  *   • Caches runtime JS/WASM in CacheStorage + GGUF weights in browser OPFS
  *     so once downloaded, inference works 100% OFFLINE (airplane mode).
- *   • Works in Android WebView without SharedArrayBuffer / WebGPU (single-thread
- *     WASM fallback + optional multi-thread SIMD when crossOriginIsolated).
- *   • Supports full streaming token output (tok/s), AbortController stop,
- *     <think>...</think> reasoning parsing, and completely empty system prompt.
  */
 (function (root) {
   "use strict";
 
-  const CFG_KEY = "illsuion_local_llm_cfg_v1";
+  const CFG_KEY = "illsuion_local_llm_cfg_v2";
+  const LEGACY_CFG_KEY = "illsuion_local_llm_cfg_v1";
   const RT_CACHE_NAME = "illsuion-wllama-rt-v4";
   const WLLAMA_VER = "4.0.0";
 
@@ -33,143 +32,35 @@
     `https://unpkg.com/@wllama/wllama-compat@${WLLAMA_VER}/wasm/wllama.wasm`,
   ];
 
-  /**
-   * Verified public Hugging Face GGUF models (no login, no key, no gating).
-   * Users can also paste ANY direct HTTPS .gguf URL or pick a local .gguf file!
-   */
-  const CATALOG = [
-    {
-      id: "qwen25-0.5b",
-      name: "Qwen 2.5 0.5B Instruct",
-      badge: "Рекомендуется",
-      params: "0.5B",
-      quant: "Q4_K_M",
-      sizeMB: 400,
-      ramGB: "2+ GB",
-      langs: "RU / EN / код",
-      hasThink: false,
-      repo: "bartowski/Qwen2.5-0.5B-Instruct-GGUF",
-      file: "Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
-      url: "https://huggingface.co/bartowski/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
-      note: "Лёгкая, быстрая, уверенно понимает русский и базовый код. Отличный старт на любом смартфоне.",
-    },
-    {
-      id: "qwen3-0.6b",
-      name: "Qwen 3 0.6B",
-      badge: "💭 Think",
-      params: "0.6B",
-      quant: "Q4_K_M",
-      sizeMB: 480,
-      ramGB: "2.5+ GB",
-      langs: "RU / EN / код",
-      hasThink: true,
-      repo: "bartowski/Qwen_Qwen3-0.6B-GGUF",
-      file: "Qwen_Qwen3-0.6B-Q4_K_M.gguf",
-      url: "https://huggingface.co/bartowski/Qwen_Qwen3-0.6B-GGUF/resolve/main/Qwen_Qwen3-0.6B-Q4_K_M.gguf",
-      note: "Современная Qwen 3: компактная, умеет пошаговые рассуждения <think> и хорошо пишет по-русски.",
-    },
-    {
-      id: "lfm25-350m",
-      name: "LiquidAI LFM 2.5 350M",
-      badge: "Самая лёгкая",
-      params: "350M",
-      quant: "Q4_K_M",
-      sizeMB: 240,
-      ramGB: "1.5+ GB",
-      langs: "EN / мультияз.",
-      hasThink: false,
-      repo: "LiquidAI/LFM2.5-350M-GGUF",
-      file: "LFM2.5-350M-Q4_K_M.gguf",
-      url: "https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/main/LFM2.5-350M-Q4_K_M.gguf",
-      note: "Минимальный размер и максимальная скорость для слабых устройств.",
-    },
-    {
-      id: "smollm2-360m",
-      name: "SmolLM2 360M Instruct",
-      badge: "Быстрая",
-      params: "360M",
-      quant: "Q4_K_M",
-      sizeMB: 270,
-      ramGB: "1.5+ GB",
-      langs: "EN",
-      hasThink: false,
-      repo: "bartowski/SmolLM2-360M-Instruct-GGUF",
-      file: "SmolLM2-360M-Instruct-Q4_K_M.gguf",
-      url: "https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF/resolve/main/SmolLM2-360M-Instruct-Q4_K_M.gguf",
-      note: "Компактная модель от HuggingFace (лучше всего работает на английском).",
-    },
-    {
-      id: "llama32-1b",
-      name: "Llama 3.2 1B Instruct",
-      badge: "Meta",
-      params: "1B",
-      quant: "Q4_K_M",
-      sizeMB: 810,
-      ramGB: "3+ GB",
-      langs: "EN / мультияз.",
-      hasThink: false,
-      repo: "bartowski/Llama-3.2-1B-Instruct-GGUF",
-      file: "Llama-3.2-1B-Instruct-Q4_K_M.gguf",
-      url: "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf",
-      note: "Популярная 1B модель Meta, оптимизирована под мобильные устройства.",
-    },
-    {
-      id: "gemma3-1b",
-      name: "Gemma 3 1B IT",
-      badge: "Google",
-      params: "1B",
-      quant: "Q4_K_M",
-      sizeMB: 810,
-      ramGB: "3+ GB",
-      langs: "RU / EN",
-      hasThink: false,
-      repo: "bartowski/google_gemma-3-1b-it-GGUF",
-      file: "google_gemma-3-1b-it-Q4_K_M.gguf",
-      url: "https://huggingface.co/bartowski/google_gemma-3-1b-it-GGUF/resolve/main/google_gemma-3-1b-it-Q4_K_M.gguf",
-      note: "Лёгкая модель Google Gemma 3 с хорошей поддержкой русского языка.",
-    },
-    {
-      id: "qwen25-1.5b",
-      name: "Qwen 2.5 1.5B Instruct",
-      badge: "Умная RU",
-      params: "1.5B",
-      quant: "Q4_K_M",
-      sizeMB: 990,
-      ramGB: "4+ GB",
-      langs: "RU / EN / код",
-      hasThink: false,
-      repo: "bartowski/Qwen2.5-1.5B-Instruct-GGUF",
-      file: "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
-      url: "https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
-      note: "Отличный баланс ума и размера: связный русский, объяснения, Python/JS код.",
-    },
-    {
-      id: "qwen3-1.7b",
-      name: "Qwen 3 1.7B",
-      badge: "Макс · 💭",
-      params: "1.7B",
-      quant: "Q4_K_M",
-      sizeMB: 1280,
-      ramGB: "4.5+ GB",
-      langs: "RU / EN / код",
-      hasThink: true,
-      repo: "bartowski/Qwen_Qwen3-1.7B-GGUF",
-      file: "Qwen_Qwen3-1.7B-Q4_K_M.gguf",
-      url: "https://huggingface.co/bartowski/Qwen_Qwen3-1.7B-GGUF/resolve/main/Qwen_Qwen3-1.7B-Q4_K_M.gguf",
-      note: "Самая сильная офлайн-модель в каталоге с полноценным <think> (требует свободной RAM).",
-    },
-  ];
+  const PRIMARY_MODEL = {
+    id: "qwen3-1.7b",
+    name: "Qwen 3 1.7B",
+    badge: "Q4_K_M · 💭 Think",
+    params: "1.7B",
+    quant: "Q4_K_M",
+    sizeMB: 1280,
+    approxBytes: 1280 * 1024 * 1024,
+    ramGB: "4+ GB",
+    langs: "RU / EN / код",
+    hasThink: true,
+    repo: "bartowski/Qwen_Qwen3-1.7B-GGUF",
+    file: "Qwen_Qwen3-1.7B-Q4_K_M.gguf",
+    url: "https://huggingface.co/bartowski/Qwen_Qwen3-1.7B-GGUF/resolve/main/Qwen_Qwen3-1.7B-Q4_K_M.gguf",
+    note: "Стандартная open-weight модель Qwen 3 1.7B (Apache 2.0): сильный русский, код и опциональные рассуждения <think>. После скачивания работает 100% офлайн.",
+  };
+
+  // Single-model catalog (Qwen 3 1.7B only)
+  const CATALOG = [PRIMARY_MODEL];
 
   const DEFAULT_CFG = {
-    selectedModelId: "qwen25-0.5b",
-    customUrl: "",
+    selectedModelId: PRIMARY_MODEL.id,
     nCtx: 2048,
     temperature: 0.7,
     topP: 0.9,
     minP: 0.05,
     repeatPenalty: 1.12,
     maxTokens: 1024,
-    historyTurns: 12,
+    historyTurns: 14,
     enableThinking: false,
     useCompatWasm: false,
     cachedUrls: [],
@@ -179,10 +70,11 @@
   let wllamaInst = null;
   let wasmBlobUrl = null;
   let esmBlobUrl = null;
-  let loadedInfo = null; // { id, name, url, sizeMB, source: "catalog"|"url"|"file", nCtx, multithread, threads }
+  let loadedInfo = null;
   let busyLoading = false;
   let busyGenerating = false;
   let currentLoadAbort = null;
+  let lastProgress = null;
   const listeners = new Set();
 
   function lsGet(k, fb) {
@@ -200,34 +92,70 @@
   }
 
   function loadConfig() {
-    const raw = lsGet(CFG_KEY, {});
+    let raw = lsGet(CFG_KEY, null);
+    if (!raw) {
+      const old = lsGet(LEGACY_CFG_KEY, null);
+      if (old && typeof old === "object") {
+        const oldCached = Array.isArray(old.cachedUrls) ? old.cachedUrls.filter((u) => u === PRIMARY_MODEL.url) : [];
+        raw = {
+          selectedModelId: PRIMARY_MODEL.id,
+          nCtx: old.nCtx,
+          temperature: old.temperature,
+          topP: old.topP,
+          repeatPenalty: old.repeatPenalty,
+          maxTokens: old.maxTokens,
+          historyTurns: old.historyTurns,
+          enableThinking: Boolean(old.enableThinking),
+          useCompatWasm: Boolean(old.useCompatWasm),
+          cachedUrls: oldCached,
+        };
+        lsSet(CFG_KEY, raw);
+      }
+    }
     const cfg = Object.assign({}, DEFAULT_CFG, raw || {});
+    cfg.selectedModelId = PRIMARY_MODEL.id;
     if (!Array.isArray(cfg.cachedUrls)) cfg.cachedUrls = [];
     cfg.nCtx = Math.max(512, Math.min(8192, Math.round(Number(cfg.nCtx) || 2048)));
     cfg.temperature = Math.max(0, Math.min(2, Number.isFinite(Number(cfg.temperature)) ? Number(cfg.temperature) : 0.7));
     cfg.topP = Math.max(0.1, Math.min(1, Number.isFinite(Number(cfg.topP)) ? Number(cfg.topP) : 0.9));
     cfg.repeatPenalty = Math.max(1, Math.min(2, Number.isFinite(Number(cfg.repeatPenalty)) ? Number(cfg.repeatPenalty) : 1.12));
     cfg.maxTokens = Math.max(32, Math.min(4096, Math.round(Number(cfg.maxTokens) || 1024)));
-    cfg.historyTurns = Math.max(0, Math.min(24, Math.round(Number(cfg.historyTurns) || 12)));
+    cfg.historyTurns = Math.max(0, Math.min(24, Math.round(Number(cfg.historyTurns) || 14)));
     return cfg;
   }
 
   function saveConfig(cfg) {
-    lsSet(CFG_KEY, cfg);
+    const clean = Object.assign({}, cfg, { selectedModelId: PRIMARY_MODEL.id });
+    lsSet(CFG_KEY, clean);
   }
 
-  function getCatalogModel(id) {
-    return CATALOG.find((m) => m.id === id) || null;
+  function getCatalogModel() {
+    return PRIMARY_MODEL;
   }
 
-  function markUrlCached(url, isCached) {
+  function isModelCached() {
+    const cfg = loadConfig();
+    return Array.isArray(cfg.cachedUrls) && cfg.cachedUrls.includes(PRIMARY_MODEL.url);
+  }
+
+  function markUrlCached(url, cached) {
     if (!url) return;
     const cfg = loadConfig();
     const set = new Set(cfg.cachedUrls || []);
-    if (isCached) set.add(url);
+    if (cached) set.add(url);
     else set.delete(url);
     cfg.cachedUrls = Array.from(set);
     saveConfig(cfg);
+  }
+
+  function detectWasmSimd() {
+    try {
+      return typeof WebAssembly === "object" && WebAssembly.validate(
+        new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])
+      );
+    } catch (_) {
+      return false;
+    }
   }
 
   function isSupported() {
@@ -242,32 +170,101 @@
     };
   }
 
-  function detectWasmSimd() {
-    try {
-      // Minimal valid WASM module containing a v128.const SIMD instruction
-      return typeof WebAssembly === "object" && WebAssembly.validate(
-        new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])
-      );
-    } catch (_) {
-      return false;
-    }
-  }
-
-  function validateGgufUrl(raw) {
-    try {
-      const u = new URL(String(raw || "").trim());
-      return u.protocol === "https:" && Boolean(u.hostname);
-    } catch (_) {
-      return false;
-    }
-  }
-
   function formatBytes(n) {
-    const b = Number(n) || 0;
+    const b = Math.max(0, Number(n) || 0);
     if (b >= 1073741824) return `${(b / 1073741824).toFixed(2)} GB`;
     if (b >= 1048576) return `${(b / 1048576).toFixed(1)} MB`;
     if (b >= 1024) return `${Math.round(b / 1024)} KB`;
-    return `${b} B`;
+    return `${Math.round(b)} B`;
+  }
+
+  function formatSpeed(bps) {
+    const v = Math.max(0, Number(bps) || 0);
+    if (v <= 0) return "";
+    if (v >= 1048576) return `${(v / 1048576).toFixed(1)} MB/s`;
+    if (v >= 1024) return `${Math.round(v / 1024)} KB/s`;
+    return `${Math.round(v)} B/s`;
+  }
+
+  function formatEta(sec) {
+    const s = Math.round(Number(sec) || 0);
+    if (!Number.isFinite(s) || s <= 0) return "";
+    if (s >= 3600) {
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      return `~${h} ч ${m} мин`;
+    }
+    if (s >= 60) {
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `~${m} мин ${r < 10 ? "0" + r : r} с`;
+    }
+    return `~${s} с`;
+  }
+
+  /**
+   * Sliding-window download speed & ETA tracker for smooth real-time display.
+   */
+  function createSpeedTracker(startedAt) {
+    const tStart = startedAt || Date.now();
+    const samples = []; // { t, b }
+    const WINDOW_MS = 3000;
+    return {
+      update(loadedBytes, totalBytes) {
+        const now = Date.now();
+        samples.push({ t: now, b: loadedBytes });
+        while (samples.length > 2 && now - samples[0].t > WINDOW_MS) {
+          samples.shift();
+        }
+        const elapsedSec = Math.max(0.05, (now - tStart) / 1000);
+        let speedBps = 0;
+        if (samples.length >= 2) {
+          const dt = (now - samples[0].t) / 1000;
+          const db = loadedBytes - samples[0].b;
+          if (dt >= 0.15 && db >= 0) speedBps = db / dt;
+        }
+        if (speedBps <= 0 && loadedBytes > 0 && elapsedSec >= 0.3) {
+          speedBps = loadedBytes / elapsedSec;
+        }
+        const remaining = totalBytes > loadedBytes ? totalBytes - loadedBytes : 0;
+        const etaSec = speedBps > 1024 && remaining > 0 ? remaining / speedBps : 0;
+        return { speedBps, etaSec, elapsedSec };
+      },
+    };
+  }
+
+  function buildProgressSnapshot(stage, phaseText, loaded, total, approxTotal, stats) {
+    const effTotal = total > 0 ? total : (approxTotal || 0);
+    const pctRaw = effTotal > 0 ? Math.min(99.9, (loaded * 100) / effTotal) : 0;
+    const pct = stage === "ready" ? 100 : (stage === "init" ? 99.9 : Number(pctRaw.toFixed(1)));
+    const speedStr = stats ? formatSpeed(stats.speedBps) : "";
+    const etaStr = stats ? formatEta(stats.etaSec) : "";
+    const sizeText = effTotal > 0
+      ? `${formatBytes(loaded)} / ${total > 0 ? "" : "~"}${formatBytes(effTotal)}`
+      : formatBytes(loaded);
+    const parts = [sizeText];
+    if (speedStr) parts.push(speedStr);
+    if (etaStr) parts.push(`осталось ${etaStr}`);
+    const detailText = stage === "init"
+      ? "Инициализация Qwen 3 1.7B в оперативной памяти…"
+      : (stage === "ready" ? "Модель загружена и готова (100% офлайн)" : parts.join(" · "));
+    return {
+      stage,
+      phaseText,
+      loaded,
+      total: effTotal,
+      exactTotal: total > 0,
+      pct,
+      pctText: `${pct.toFixed(stage === "ready" ? 0 : 1)}%`,
+      sizeText,
+      speedBps: stats ? stats.speedBps : 0,
+      speedText: speedStr,
+      etaSec: stats ? stats.etaSec : 0,
+      etaText: etaStr,
+      elapsedSec: stats ? stats.elapsedSec : 0,
+      detailText,
+      label: `${phaseText}: ${detailText} (${pct.toFixed(1)}%)`,
+    };
   }
 
   function emitState(extra) {
@@ -288,17 +285,16 @@
       loaded: Boolean(wllamaInst && loadedInfo && (typeof wllamaInst.isModelLoaded !== "function" || wllamaInst.isModelLoaded())),
       loading: busyLoading,
       generating: busyGenerating,
+      cached: isModelCached(),
       model: loadedInfo ? Object.assign({}, loadedInfo) : null,
+      primaryModel: PRIMARY_MODEL,
+      progress: lastProgress ? Object.assign({}, lastProgress) : null,
       support: isSupported(),
       cfg: loadConfig(),
     };
   }
 
-  /**
-   * Fetch and permanently cache a runtime asset (wllama ESM or WASM) in CacheStorage
-   * so that once downloaded, local LLM boots 100% offline.
-   */
-  async function fetchCachedRuntimeBlob(urls, mimeType, label, onProgress, signal) {
+  async function fetchCachedRuntimeBlob(urls, mimeType, phaseText, approxBytes, onProgress, signal) {
     let cache = null;
     try {
       if (typeof caches !== "undefined") cache = await caches.open(RT_CACHE_NAME);
@@ -306,7 +302,6 @@
       cache = null;
     }
 
-    // 1. Try offline cache first
     if (cache) {
       for (const u of urls) {
         try {
@@ -321,7 +316,6 @@
       }
     }
 
-    // 2. Download from CDN mirrors with streaming progress
     const errs = [];
     for (const u of urls) {
       if (signal && signal.aborted) throw new Error("ABORTED");
@@ -329,7 +323,10 @@
         const resp = await fetch(u, { mode: "cors", signal });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const total = Number(resp.headers.get("content-length")) || 0;
+        const tracker = createSpeedTracker(Date.now());
+        let lastEmit = 0;
         let bytes;
+
         if (resp.body && typeof resp.body.getReader === "function") {
           const reader = resp.body.getReader();
           const chunks = [];
@@ -344,14 +341,11 @@
             if (step.value) {
               chunks.push(step.value);
               got += step.value.byteLength;
-              if (onProgress) {
-                onProgress({
-                  stage: "runtime",
-                  label,
-                  loaded: got,
-                  total,
-                  pct: total > 0 ? Math.min(99, Math.round((got * 100) / total)) : 35,
-                });
+              const now = Date.now();
+              if (onProgress && (now - lastEmit >= 90 || (total > 0 && got >= total))) {
+                lastEmit = now;
+                const st = tracker.update(got, total || approxBytes);
+                onProgress(buildProgressSnapshot("runtime", phaseText, got, total, approxBytes, st));
               }
             }
           }
@@ -377,30 +371,28 @@
         errs.push(`${u.split("/")[2]}: ${(err && err.message) || err}`);
       }
     }
-    throw new Error(`Не удалось загрузить движок ${label} (${errs.join("; ")}). Подключите интернет для первой загрузки.`);
+    throw new Error(`Не удалось загрузить ${phaseText} (${errs.join("; ")}). Подключите интернет для первой загрузки.`);
   }
 
   async function ensureRuntime(onProgress, signal, forceCompat) {
     const sup = isSupported();
     if (!sup.ok) {
-      throw new Error("Это устройство / WebView не поддерживает WebAssembly или Web Workers.");
+      throw new Error("Устройство или WebView не поддерживает WebAssembly / Web Workers.");
     }
     const cfg = loadConfig();
     const useCompat = Boolean(forceCompat || cfg.useCompatWasm || !sup.simd);
 
     if (!wllamaMod) {
-      if (onProgress) onProgress({ stage: "runtime", label: "llama.cpp JS (119 KB)", loaded: 0, total: 119399, pct: 5 });
-      const jsRes = await fetchCachedRuntimeBlob(ESM_URLS, "application/javascript", "llama.cpp JS", onProgress, signal);
+      if (onProgress) onProgress(buildProgressSnapshot("runtime", "Шаг 1/3 · Движок JS", 0, 119399, 119399, null));
+      const jsRes = await fetchCachedRuntimeBlob(ESM_URLS, "application/javascript", "Шаг 1/3 · Движок JS", 119399, onProgress, signal);
       if (esmBlobUrl) {
         try { URL.revokeObjectURL(esmBlobUrl); } catch (_) {}
       }
       esmBlobUrl = URL.createObjectURL(jsRes.blob);
       try {
-        // Use indirect dynamic import so older parsers don't choke & CSP/file:// stays clean
         const dynImport = new Function("u", "return import(u);");
         wllamaMod = await dynImport(esmBlobUrl);
-      } catch (blobErr) {
-        // Fallback: direct HTTPS ESM import if Blob import blocked by WebView policy
+      } catch (_) {
         const dynImport = new Function("u", "return import(u);");
         wllamaMod = await dynImport(ESM_URLS[0]);
       }
@@ -412,9 +404,9 @@
 
     if (!wasmBlobUrl || (useCompat !== Boolean(ensureRuntime._lastCompat))) {
       const wasmUrls = useCompat ? WASM_COMPAT_URLS : WASM_MAIN_URLS;
-      const lbl = useCompat ? "llama.cpp WASM compat" : "llama.cpp WASM (~10 MB, 1 раз)";
-      if (onProgress) onProgress({ stage: "runtime", label: lbl, loaded: 0, total: 10838652, pct: 10 });
-      const wRes = await fetchCachedRuntimeBlob(wasmUrls, "application/wasm", lbl, onProgress, signal);
+      const lbl = useCompat ? "Шаг 2/3 · llama.cpp WASM (compat)" : "Шаг 2/3 · llama.cpp WASM";
+      if (onProgress) onProgress(buildProgressSnapshot("runtime", lbl, 0, 10838652, 10838652, null));
+      const wRes = await fetchCachedRuntimeBlob(wasmUrls, "application/wasm", lbl, 10838652, onProgress, signal);
       if (wasmBlobUrl) {
         try { URL.revokeObjectURL(wasmBlobUrl); } catch (_) {}
       }
@@ -438,6 +430,7 @@
       wllamaInst = null;
     }
     loadedInfo = null;
+    if (!busyLoading) lastProgress = null;
     emitState();
   }
 
@@ -448,28 +441,34 @@
     }
   }
 
-  async function loadModelInternal(meta, loaderFn, opts) {
+  /**
+   * Download (with real-time MB/GB, %, MB/s & ETA) or load cached Qwen 3 1.7B.
+   */
+  async function loadPrimaryModel(opts) {
     const o = opts || {};
     const onProgress = typeof o.onProgress === "function" ? o.onProgress : null;
     if (busyLoading) {
-      throw new Error("Модель уже загружается — дождитесь завершения или нажмите «Отмена».");
+      throw new Error("Qwen 3 1.7B уже загружается — дождитесь завершения или нажмите «Отмена».");
     }
     if (busyGenerating) {
-      throw new Error("Остановите текущую генерацию перед сменой модели.");
+      throw new Error("Остановите текущую генерацию перед загрузкой модели.");
     }
 
+    const m = PRIMARY_MODEL;
     busyLoading = true;
     const ac = new AbortController();
     currentLoadAbort = ac;
     if (o.signal) {
       o.signal.addEventListener("abort", () => ac.abort(), { once: true });
     }
-    emitState({ loadStage: "runtime", loadPct: 0, loadLabel: `Подготовка ${meta.name}…` });
 
     const notify = (p) => {
-      emitState({ loadStage: p.stage, loadPct: p.pct, loadLabel: p.label, loadLoaded: p.loaded, loadTotal: p.total });
+      lastProgress = p;
+      emitState({ progress: p });
       if (onProgress) onProgress(p);
     };
+
+    notify(buildProgressSnapshot("runtime", "Подготовка Qwen 3 1.7B", 0, m.approxBytes, m.approxBytes, null));
 
     try {
       await unloadModel();
@@ -480,57 +479,56 @@
       const inst = new rt.Wllama(rt.wasmConfig, {
         suppressNativeLog: true,
         allowOffline: true,
-        parallelDownloads: 2,
+        parallelDownloads: 3,
       });
 
-      const loadParams = {
+      const alreadyCached = isModelCached();
+      const dlPhase = alreadyCached ? "Загрузка Qwen 3 1.7B из кэша" : "Шаг 3/3 · Скачивание Qwen 3 1.7B";
+      const tracker = createSpeedTracker(Date.now());
+      let lastEmit = 0;
+
+      notify(buildProgressSnapshot("download", dlPhase, 0, 0, m.approxBytes, null));
+
+      await inst.loadModelFromUrl(m.url, {
         n_ctx: cfg.nCtx,
         n_gpu_layers: 0,
         useCache: true,
         allowOffline: true,
         signal: ac.signal,
         progressCallback: (ev) => {
-          const loaded = Number(ev && ev.loaded) || 0;
-          const total = Number(ev && ev.total) || (meta.sizeMB ? meta.sizeMB * 1048576 : 0);
-          const pct = total > 0 ? Math.min(99, Math.round((loaded * 100) / total)) : 20;
-          notify({
-            stage: "download",
-            label: total > 0
-              ? `Скачивание ${meta.name}: ${formatBytes(loaded)} / ${formatBytes(total)} (${pct}%)`
-              : `Загрузка ${meta.name}: ${formatBytes(loaded)}`,
-            loaded,
-            total,
-            pct,
-          });
+          const loaded = Math.max(0, Number(ev && ev.loaded) || 0);
+          const total = Math.max(0, Number(ev && ev.total) || 0);
+          const now = Date.now();
+          const done = total > 0 && loaded >= total;
+          if (!done && now - lastEmit < 90) return;
+          lastEmit = now;
+          const st = tracker.update(loaded, total || m.approxBytes);
+          if (done) {
+            notify(buildProgressSnapshot("init", "Запуск Qwen 3 1.7B", loaded, total, m.approxBytes, st));
+          } else {
+            notify(buildProgressSnapshot("download", dlPhase, loaded, total, m.approxBytes, st));
+          }
         },
-      };
+      });
 
-      notify({ stage: "download", label: `Загружаю ${meta.name} (кэш OPFS / Hugging Face)…`, loaded: 0, total: 0, pct: 12 });
-      await loaderFn(inst, loadParams);
       if (ac.signal.aborted) {
         try { await inst.exit(); } catch (_) {}
         throw new Error("ABORTED");
       }
 
       wllamaInst = inst;
-      loadedInfo = Object.assign({}, meta, {
+      loadedInfo = Object.assign({}, m, {
         nCtx: cfg.nCtx,
         multithread: typeof inst.isMultithread === "function" ? Boolean(inst.isMultithread()) : false,
         threads: typeof inst.getNumThreads === "function" ? Number(inst.getNumThreads()) || 1 : 1,
         loadedAt: Date.now(),
       });
-      if (meta.url) markUrlCached(meta.url, true);
-      if (meta.source === "catalog" && meta.id) {
-        cfg.selectedModelId = meta.id;
-        saveConfig(cfg);
-      } else if (meta.source === "url" && meta.url) {
-        cfg.customUrl = meta.url;
-        saveConfig(cfg);
-      }
-      notify({ stage: "ready", label: `${meta.name} готова к работе (офлайн)!`, loaded: 1, total: 1, pct: 100 });
+      markUrlCached(m.url, true);
+      notify(buildProgressSnapshot("ready", "Qwen 3 1.7B готова", m.approxBytes, m.approxBytes, m.approxBytes, null));
       return getStatus();
     } catch (err) {
       loadedInfo = null;
+      lastProgress = null;
       if (wllamaInst) {
         try { await wllamaInst.exit(); } catch (_) {}
         wllamaInst = null;
@@ -538,8 +536,7 @@
       if (err && (err.name === "AbortError" || err.message === "ABORTED")) {
         throw new Error("Загрузка отменена.");
       }
-      const msg = String((err && err.message) || err || "Ошибка загрузки GGUF-модели");
-      throw new Error(msg);
+      throw new Error(String((err && err.message) || err || "Ошибка загрузки Qwen 3 1.7B"));
     } finally {
       busyLoading = false;
       currentLoadAbort = null;
@@ -547,99 +544,9 @@
     }
   }
 
-  async function loadCatalogModel(modelId, opts) {
-    const m = getCatalogModel(modelId);
-    if (!m) throw new Error(`Модель «${modelId}» не найдена в каталоге.`);
-    return loadModelInternal(
-      {
-        id: m.id,
-        name: m.name,
-        params: m.params,
-        quant: m.quant,
-        sizeMB: m.sizeMB,
-        hasThink: Boolean(m.hasThink),
-        url: m.url,
-        file: m.file,
-        source: "catalog",
-      },
-      (inst, params) => inst.loadModelFromUrl(m.url, params),
-      opts
-    );
-  }
-
-  async function loadCustomUrl(url, opts) {
-    const clean = String(url || "").trim();
-    if (!validateGgufUrl(clean)) {
-      throw new Error("Укажите корректную прямую HTTPS-ссылку на .gguf файл (например https://huggingface.co/.../resolve/main/model.gguf).");
-    }
-    const fname = decodeURIComponent(clean.split("/").pop().split("?")[0] || "custom.gguf");
-    return loadModelInternal(
-      {
-        id: "custom-url",
-        name: fname.replace(/\.gguf$/i, ""),
-        params: "GGUF",
-        quant: "custom",
-        sizeMB: 0,
-        hasThink: /qwen3|r1|think|reason/i.test(fname),
-        url: clean,
-        file: fname,
-        source: "url",
-      },
-      (inst, params) => inst.loadModelFromUrl(clean, params),
-      opts
-    );
-  }
-
-  async function loadLocalFile(file, opts) {
-    if (!file || typeof file.slice !== "function") {
-      throw new Error("Выберите корректный .gguf файл с устройства.");
-    }
-    const fname = String(file.name || "local.gguf");
-    if (!/\.gguf$/i.test(fname)) {
-      throw new Error("Поддерживаются только файлы в формате .gguf (llama.cpp).");
-    }
-    return loadModelInternal(
-      {
-        id: "local-file",
-        name: fname.replace(/\.gguf$/i, ""),
-        params: "GGUF",
-        quant: "файл",
-        sizeMB: Math.round((file.size || 0) / 1048576),
-        hasThink: /qwen3|r1|think|reason/i.test(fname),
-        url: "",
-        file: fname,
-        source: "file",
-      },
-      (inst, params) => inst.loadModel([file], params),
-      opts
-    );
-  }
-
-  async function listCached() {
-    try {
-      if (wllamaInst && wllamaInst.cacheManager && typeof wllamaInst.cacheManager.list === "function") {
-        const items = await wllamaInst.cacheManager.list();
-        return Array.isArray(items) ? items : [];
-      }
-      if (wllamaMod && wllamaMod.CacheManager) {
-        const cm = new wllamaMod.CacheManager();
-        if (typeof cm.list === "function") {
-          const items = await cm.list();
-          return Array.isArray(items) ? items : [];
-        }
-      }
-    } catch (_) {}
-    // Lightweight fallback from localStorage bookmark list
-    const cfg = loadConfig();
-    return (cfg.cachedUrls || []).map((u) => {
-      const cat = CATALOG.find((m) => m.url === u);
-      return {
-        name: (cat && cat.file) || u.split("/").pop(),
-        url: u,
-        size: cat ? cat.sizeMB * 1048576 : 0,
-        estimated: true,
-      };
-    });
+  // Compatibility alias
+  function loadCatalogModel(_id, opts) {
+    return loadPrimaryModel(opts);
   }
 
   async function clearAllCache() {
@@ -650,7 +557,6 @@
         if (typeof cm.clear === "function") await cm.clear();
       }
     } catch (_) {}
-    // Also clean OPFS /cache directory if accessible directly
     try {
       if (navigator.storage && typeof navigator.storage.getDirectory === "function") {
         const rootDir = await navigator.storage.getDirectory();
@@ -666,20 +572,7 @@
     const cfg = loadConfig();
     cfg.cachedUrls = [];
     saveConfig(cfg);
-    emitState();
-  }
-
-  async function deleteCachedModel(urlOrName) {
-    if (loadedInfo && (loadedInfo.url === urlOrName || loadedInfo.file === urlOrName)) {
-      await unloadModel();
-    }
-    try {
-      const cm = (wllamaInst && wllamaInst.cacheManager) || (wllamaMod && wllamaMod.CacheManager ? new wllamaMod.CacheManager() : null);
-      if (cm && typeof cm.delete === "function") {
-        await cm.delete(urlOrName);
-      }
-    } catch (_) {}
-    markUrlCached(urlOrName, false);
+    lastProgress = null;
     emitState();
   }
 
@@ -704,8 +597,7 @@
   }
 
   /**
-   * Build clean OpenAI-style chat messages WITHOUT injecting any hidden system prompt
-   * unless caller explicitly passes a non-empty systemPrompt with noSystemPrompt === false.
+   * Build clean OpenAI-style chat messages with ZERO app system prompt by default.
    */
   function buildMessages(chatMessages, currentUserText, opts) {
     const o = opts || {};
@@ -714,7 +606,7 @@
     const sys = noSys ? "" : String(o.systemPrompt || "").trim();
     if (sys) out.push({ role: "system", content: sys });
 
-    const limit = Math.max(0, o.historyTurns !== undefined ? Number(o.historyTurns) : 12);
+    const limit = Math.max(0, o.historyTurns !== undefined ? Number(o.historyTurns) : 14);
     if (limit > 0 && Array.isArray(chatMessages)) {
       const recent = chatMessages
         .filter((m) => m && !m.streaming && m.text && (m.role === "user" || m.role === "bot"))
@@ -732,15 +624,12 @@
     return out;
   }
 
-  /**
-   * Run streaming chat completion on the currently loaded local GGUF model.
-   */
   async function chatComplete(messages, opts) {
     if (!wllamaInst || !loadedInfo) {
-      return { ok: false, error: "Локальная GGUF-модель не загружена. Откройте «Модели (GGUF)» и скачайте модель." };
+      return { ok: false, error: "Qwen 3 1.7B не загружена. Нажмите «⬇ Скачать Qwen 3 1.7B»." };
     }
     if (busyGenerating) {
-      return { ok: false, error: "Локальная модель уже генерирует ответ." };
+      return { ok: false, error: "Qwen 3 1.7B уже генерирует ответ." };
     }
 
     const o = opts || {};
@@ -764,7 +653,7 @@
     let wasAborted = false;
 
     try {
-      const req = {
+      const stream = await wllamaInst.createChatCompletion({
         messages,
         stream: true,
         cache_prompt: true,
@@ -773,13 +662,9 @@
         min_p: cfg.minP,
         penalty_repeat: cfg.repeatPenalty,
         max_tokens: cfg.maxTokens,
+        chat_template_kwargs: { enable_thinking: Boolean(cfg.enableThinking) },
         signal: ac.signal,
-      };
-      if (loadedInfo.hasThink) {
-        req.chat_template_kwargs = { enable_thinking: Boolean(cfg.enableThinking) };
-      }
-
-      const stream = await wllamaInst.createChatCompletion(req);
+      });
       for await (const chunk of stream) {
         if ((abortCtrl && abortCtrl.aborted) || ac.signal.aborted) {
           wasAborted = true;
@@ -791,14 +676,8 @@
         const dr = typeof delta.reasoning_content === "string"
           ? delta.reasoning_content
           : (typeof delta.reasoning === "string" ? delta.reasoning : "");
-        if (dc) {
-          rawContent += dc;
-          tokenCount++;
-        }
-        if (dr) {
-          rawReasoning += dr;
-          tokenCount++;
-        }
+        if (dc) { rawContent += dc; tokenCount++; }
+        if (dr) { rawReasoning += dr; tokenCount++; }
         if ((dc || dr) && onDelta) {
           const split = splitThinkLocal(rawContent);
           const fullReason = [rawReasoning.trim(), split.reasoning].filter(Boolean).join("\n\n").trim();
@@ -810,10 +689,7 @@
       if ((abortCtrl && abortCtrl.aborted) || (err && (err.name === "AbortError" || /abort/i.test(String(err.message || ""))))) {
         wasAborted = true;
       } else {
-        return {
-          ok: false,
-          error: `Ошибка генерации llama.cpp: ${(err && err.message) || err}`,
-        };
+        return { ok: false, error: `Ошибка генерации llama.cpp: ${(err && err.message) || err}` };
       }
     } finally {
       if (pollTimer) clearInterval(pollTimer);
@@ -829,10 +705,10 @@
       ok: true,
       text: finalText,
       reasoning: finalReasoning,
-      modelName: loadedInfo.name,
-      modelId: loadedInfo.id,
-      params: loadedInfo.params,
-      quant: loadedInfo.quant,
+      modelName: PRIMARY_MODEL.name,
+      modelId: PRIMARY_MODEL.id,
+      params: PRIMARY_MODEL.params,
+      quant: PRIMARY_MODEL.quant,
       tokens: tokenCount,
       elapsedMs,
       tokPerSec: elapsedMs > 0 ? Number(((tokenCount * 1000) / elapsedMs).toFixed(1)) : 0,
@@ -842,24 +718,26 @@
   }
 
   root.IllsuionLocalLLM = {
+    PRIMARY_MODEL,
     CATALOG,
     DEFAULT_CFG,
     WLLAMA_VER,
     loadConfig,
     saveConfig,
     getCatalogModel,
+    isModelCached,
     isSupported,
-    validateGgufUrl,
     formatBytes,
+    formatSpeed,
+    formatEta,
+    createSpeedTracker,
+    buildProgressSnapshot,
     getStatus,
     subscribe,
+    loadPrimaryModel,
     loadCatalogModel,
-    loadCustomUrl,
-    loadLocalFile,
     unloadModel,
     cancelDownload,
-    listCached,
-    deleteCachedModel,
     clearAllCache,
     buildMessages,
     chatComplete,

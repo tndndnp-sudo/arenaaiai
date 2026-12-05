@@ -3269,6 +3269,105 @@ button {
   }
 }
 
+/* ==================== v2.7.1 Global Live Download Banner ==================== */
+.global-dl-banner {
+  background: linear-gradient(180deg, rgba(240, 116, 68, 0.14), rgba(22, 25, 34, 0.96));
+  border-bottom: 1px solid rgba(240, 116, 68, 0.35);
+  padding: 9px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex-shrink: 0;
+  z-index: 8;
+}
+[data-theme="light"] .global-dl-banner {
+  background: linear-gradient(180deg, rgba(212, 85, 38, 0.1), rgba(247, 246, 242, 0.98));
+}
+.global-dl-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.global-dl-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.global-dl-phase {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.global-dl-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.global-dl-pct {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.global-dl-track {
+  height: 9px;
+}
+.global-dl-stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+  flex-wrap: wrap;
+}
+.gguf-single-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 15px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.gguf-single-card.active {
+  border-color: #2ecc71;
+  box-shadow: 0 0 0 1px rgba(46, 204, 113, 0.28);
+}
+.gguf-live-box {
+  background: rgba(240, 116, 68, 0.08);
+  border: 1px solid rgba(240, 116, 68, 0.3);
+  border-radius: 11px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gguf-live-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-primary);
+  flex-wrap: wrap;
+}
+.gguf-live-pct {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--accent);
+}
+
+
 
 
 

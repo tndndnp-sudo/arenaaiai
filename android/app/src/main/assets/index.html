@@ -23,7 +23,7 @@
           </div>
           <div>
             <div class="brand-name">illsuion gpt</div>
-            <div class="brand-sub" id="brandSub">v2.7 · LLM + GGUF + OTA</div>
+            <div class="brand-sub" id="brandSub">v2.7.1 · Qwen 3 1.7B + OTA</div>
           </div>
         </div>
         <button id="btnCloseSidebar" class="icon-btn" title="Скрыть меню" aria-label="Скрыть меню">
@@ -59,7 +59,7 @@
             <rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/>
           </svg>
           <span>Офлайн LLM</span>
-          <span id="localLlmSideBadge" class="badge">GGUF</span>
+          <span id="localLlmSideBadge" class="badge">1.7B</span>
         </button>
         <button id="btnOpenApiModal" class="nav-action">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -149,6 +149,27 @@
         </div>
       </header>
 
+      <!-- v2.7.1 Persistent Real-Time Download Progress Banner (visible across all tabs!) -->
+      <div id="globalDlBanner" class="global-dl-banner" style="display:none" role="status" aria-live="polite">
+        <div class="global-dl-top">
+          <div class="global-dl-title-wrap">
+            <span class="local-llm-dot loading" aria-hidden="true"></span>
+            <span id="globalDlPhase" class="global-dl-phase">Скачивание Qwen 3 1.7B</span>
+          </div>
+          <div class="global-dl-right">
+            <span id="globalDlPct" class="global-dl-pct">0.0%</span>
+            <button type="button" id="btnGlobalDlCancel" class="local-llm-cancel">Отмена</button>
+          </div>
+        </div>
+        <div class="local-llm-prog-track global-dl-track">
+          <div id="globalDlFill" class="local-llm-prog-fill"></div>
+        </div>
+        <div class="global-dl-stats">
+          <span id="globalDlBytes">0.0 MB / ~1.28 GB</span>
+          <span id="globalDlSpeed">подключение…</span>
+        </div>
+      </div>
+
       <div id="chatScroll" class="chat-scroll">
         <div id="welcomeView" class="welcome">
           <div class="welcome-logo" aria-hidden="true">
@@ -157,13 +178,13 @@
             </svg>
           </div>
           <h1>illsuion gpt</h1>
-          <p><strong>Настоящая LLM без ключа</strong> (авто-роутер API + <strong>офлайн GGUF-модели</strong> на базе <code>llama.cpp</code> прямо на телефоне), чистый режим <strong>без системного промпта</strong> и обновления внутри APK.</p>
+          <p><strong>Qwen 3 1.7B</strong> прямо на телефоне (офлайн, без ключа) + безключевые LLM API, <strong>без системного промпта приложения</strong> и обновления внутри APK.</p>
           <div id="cloudNoteBanner" class="cloud-note-banner" style="display:none"></div>
 
           <div class="prompt-grid" id="promptGrid">
             <button class="prompt-chip prompt-chip-accent" data-open-local-llm="1">
-              <span class="prompt-chip-tag">📦 Офлайн LLM (без ключа)</span>
-              <span class="prompt-chip-text">Скачать Qwen / Gemma / Llama (.gguf) на телефон</span>
+              <span class="prompt-chip-tag">📦 Qwen 3 1.7B (офлайн · 1.28 GB)</span>
+              <span class="prompt-chip-text">Скачать и запустить на телефоне без ключа</span>
             </button>
             <button class="prompt-chip prompt-chip-accent" data-switch-api="1">
               <span class="prompt-chip-tag">⚡ Настройки API · чистый промпт</span>
@@ -247,24 +268,25 @@
             </div>
           </div>
 
-          <!-- On-device Open-Weight Local LLM (llama.cpp WASM / GGUF) Quick Bar -->
+          <!-- On-device Open-Weight Local LLM: Qwen 3 1.7B Quick Bar -->
           <div id="localLlmControls" class="local-llm-controls">
             <div class="local-llm-row">
               <span id="localLlmDot" class="local-llm-dot" aria-hidden="true"></span>
-              <span id="localLlmStatusText" class="local-llm-status">Офлайн-модель не загружена</span>
-              <button type="button" id="btnLocalPickQuick" class="btn-local-pick">📦 Модели (GGUF)</button>
+              <span id="localLlmStatusText" class="local-llm-status">Qwen 3 1.7B не скачана (~1.28 GB)</span>
+              <button type="button" id="btnLocalQuickDl" class="btn-local-pick">⬇ Скачать 1.7B</button>
+              <button type="button" id="btnLocalPickQuick" class="api-icon-btn" title="Параметры Qwen 3 1.7B">⚙</button>
               <button type="button" id="btnLocalUnloadQuick" class="api-icon-btn" title="Выгрузить модель из памяти" style="display:none">✕</button>
             </div>
             <div id="localLlmProgWrap" class="local-llm-prog-wrap" style="display:none">
               <div class="local-llm-prog-track"><div id="localLlmProgFill" class="local-llm-prog-fill"></div></div>
               <div class="local-llm-prog-meta">
-                <span id="localLlmProgLabel">Загрузка…</span>
+                <span id="localLlmProgLabel">0.0 MB / ~1.28 GB (0.0%)</span>
                 <button type="button" id="btnLocalCancelQuick" class="local-llm-cancel">Отмена</button>
               </div>
             </div>
             <div class="api-bar-meta">
               <span id="localLlmSysPill" class="api-key-pill ok">🧹 Без system prompt</span>
-              <span id="localLlmMetaQuick" class="api-limit-text">llama.cpp WASM · 0 ключей · OPFS-кэш</span>
+              <span id="localLlmMetaQuick" class="api-limit-text">Qwen 3 1.7B · Q4_K_M · 0 ключей</span>
             </div>
           </div>
 
@@ -385,7 +407,7 @@
   <div id="localLlmModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="localLlmModalTitle">
     <div class="modal modal-wide">
       <div class="modal-head">
-        <h2 id="localLlmModalTitle">📦 Офлайн LLM (llama.cpp / GGUF)</h2>
+        <h2 id="localLlmModalTitle">📦 Qwen 3 1.7B (офлайн · GGUF)</h2>
         <button class="icon-btn modal-close" data-close="localLlmModal" aria-label="Закрыть">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <path d="M18 6L6 18M6 6l12 12"/>

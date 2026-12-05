@@ -9,8 +9,8 @@
       edition: "user",
       isAdmin: false,
       appName: "illsuion gpt",
-      version: "2.7.0",
-      versionCode: 10,
+      version: "2.7.1",
+      versionCode: 11,
       defaultRepo: "tndndnp-sudo/arenaaiai",
       defaultBranch: "arena/18f50696-arenaaiai",
       defaultDbPath: "db/knowledge_base.json",
@@ -434,6 +434,7 @@
   const localLlmControls = document.getElementById("localLlmControls");
   const localLlmDot = document.getElementById("localLlmDot");
   const localLlmStatusText = document.getElementById("localLlmStatusText");
+  const btnLocalQuickDl = document.getElementById("btnLocalQuickDl");
   const btnLocalPickQuick = document.getElementById("btnLocalPickQuick");
   const btnLocalUnloadQuick = document.getElementById("btnLocalUnloadQuick");
   const localLlmProgWrap = document.getElementById("localLlmProgWrap");
@@ -443,6 +444,13 @@
   const localLlmSysPill = document.getElementById("localLlmSysPill");
   const localLlmMetaQuick = document.getElementById("localLlmMetaQuick");
   const localLlmSideBadge = document.getElementById("localLlmSideBadge");
+  const globalDlBanner = document.getElementById("globalDlBanner");
+  const globalDlPhase = document.getElementById("globalDlPhase");
+  const globalDlPct = document.getElementById("globalDlPct");
+  const globalDlFill = document.getElementById("globalDlFill");
+  const globalDlBytes = document.getElementById("globalDlBytes");
+  const globalDlSpeed = document.getElementById("globalDlSpeed");
+  const btnGlobalDlCancel = document.getElementById("btnGlobalDlCancel");
   const apiControls = document.getElementById("apiControls");
   const apiProviderQuick = document.getElementById("apiProviderQuick");
   const apiModelQuick = document.getElementById("apiModelQuick");
@@ -531,9 +539,14 @@
       if (st.loaded && st.model) {
         composerHint.textContent = `📦 Офлайн LLM: ${st.model.name} (n_ctx=${st.model.nCtx})${cleanTag} · 100% на устройстве`;
       } else if (st.loading) {
-        composerHint.textContent = "⏳ Загрузка локальной GGUF-модели на устройство…";
+        const p = st.progress;
+        composerHint.textContent = p
+          ? `⬇ ${p.phaseText}: ${p.sizeText} (${p.pctText})${p.speedText ? " · " + p.speedText : ""}`
+          : "⏳ Скачивание Qwen 3 1.7B…";
       } else {
-        composerHint.textContent = "Нажмите «📦 Модели (GGUF)», чтобы скачать Qwen / Gemma / Llama (без ключа)";
+        composerHint.textContent = st.cached
+          ? "Qwen 3 1.7B в кэше · нажмите «▶ Запустить» для офлайн-чата"
+          : "Нажмите «⬇ Скачать 1.7B», чтобы скачать Qwen 3 1.7B (~1.28 GB, без ключа)";
       }
     } else if (state.mode === "api" && freeApi && state.apiCfg) {
       const p = freeApi.getProvider(state.apiCfg.providerId);
@@ -991,7 +1004,7 @@
       failActionsHtml =
         `<div class="llm-fail-actions">` +
         `<button class="llm-fail-btn primary" data-retry-llm-q="${qEnc}">↻ Повторить</button>` +
-        (localLlm ? `<button class="llm-fail-btn" data-open-local-llm="1">📦 Скачать офлайн LLM (GGUF)</button>` : "") +
+        (localLlm ? `<button class="llm-fail-btn" data-open-local-llm="1">📦 Qwen 3 1.7B (офлайн)</button>` : "") +
         (freeApi ? `<button class="llm-fail-btn" data-open-api-modal="1">⚙ Настройки API</button>` : "") +
         `<button class="llm-fail-btn" data-fallback-kb-q="${qEnc}">📚 Искать в офлайн-карточках</button>` +
         `</div>`;
@@ -1438,8 +1451,8 @@
         id: botMsgId,
         role: "bot",
         text: st.loaded && st.model
-          ? `Открыл менеджер офлайн LLM. Сейчас загружена **${st.model.name}** (\`${st.model.params} · ${st.model.quant}\`).`
-          : "Открыл менеджер **офлайн LLM (`llama.cpp` / GGUF)**. Выберите модель (например **Qwen 2.5 0.5B** ~400 MB) или свой `.gguf` файл.",
+          ? `Открыл **Qwen 3 1.7B** (активна, \`${st.model.quant}\`, 100% офлайн).`
+          : "Открыл менеджер **Qwen 3 1.7B (~1.28 GB, GGUF)** — нажмите «Скачать», прогресс отображается в реальном времени.",
         meta: { kind: "tool", tool: "📦 Офлайн LLM", latencyMs: 1 },
       };
       chat.messages.push(botMsg);
@@ -1565,8 +1578,8 @@
           id: botMsgId,
           role: "bot",
           text:
-            "**Офлайн LLM (`.gguf`) ещё не загружена.**\n\n" +
-            "Нажмите **«📦 Скачать офлайн LLM (GGUF)»** ниже — телефон сам скачает модель с Hugging Face без ключа и сохранит в кэш (например, **Qwen 2.5 0.5B** ~400 MB или **Qwen 3 0.6B** ~480 MB), либо откройте свой `.gguf` файл с памяти телефона.",
+            "**Qwen 3 1.7B (офлайн LLM) ещё не загружена.**\n\n" +
+            "Нажмите **«⬇ Скачать 1.7B»** над полем ввода (или кнопку ниже) — модель `Qwen 3 1.7B` (~1.28 GB, Q4_K_M) скачается с Hugging Face без ключа с живым прогрессом в MB, `%`, скорости и ETA и сохранится на телефоне для работы без интернета.",
           sourceQuery: text,
           llmFailQuery: text,
           meta: null,
@@ -4480,12 +4493,30 @@
     }
   }
 
-  // ==================== v2.7 On-Device Open-Weight GGUF LLM UI ====================
-  let localLlmLastProgress = null;
-
+  // ==================== v2.7.1 Single On-Device Model: Qwen 3 1.7B + Real-Time Progress ====================
   function syncLocalLlmBar(snap) {
     if (!localLlm) return;
     const st = snap || localLlm.getStatus();
+    const p = st.progress || null;
+    const pct = p ? Math.max(0, Math.min(100, Number(p.pct) || 0)) : 0;
+    const pctText = p ? p.pctText : "0.0%";
+    const speedEta = p
+      ? [p.speedText, p.etaText ? `осталось ${p.etaText}` : ""].filter(Boolean).join(" · ") || (p.stage === "init" ? "инициализация в RAM…" : "подключение…")
+      : "подключение…";
+
+    // 1. Global persistent download banner under topbar (visible on EVERY tab & when modal is closed!)
+    if (globalDlBanner) {
+      globalDlBanner.style.display = st.loading ? "flex" : "none";
+      if (st.loading) {
+        if (globalDlPhase) globalDlPhase.textContent = (p && p.phaseText) || "Скачивание Qwen 3 1.7B";
+        if (globalDlPct) globalDlPct.textContent = pctText;
+        if (globalDlFill) globalDlFill.style.width = `${pct}%`;
+        if (globalDlBytes) globalDlBytes.textContent = (p && p.sizeText) || "0.0 MB / ~1.28 GB";
+        if (globalDlSpeed) globalDlSpeed.textContent = speedEta;
+      }
+    }
+
+    // 2. Quick bar above composer (Offline tab)
     if (localLlmDot) {
       localLlmDot.classList.remove("ready", "loading");
       if (st.loading) localLlmDot.classList.add("loading");
@@ -4493,12 +4524,20 @@
     }
     if (localLlmStatusText) {
       if (st.loading) {
-        localLlmStatusText.textContent = st.loadLabel || "Загрузка GGUF-модели…";
+        localLlmStatusText.textContent = p
+          ? `${p.phaseText} · ${pctText}`
+          : "Скачивание Qwen 3 1.7B…";
       } else if (st.loaded && st.model) {
-        localLlmStatusText.textContent = `${st.model.name} (${st.model.params} · готова)`;
+        localLlmStatusText.textContent = "Qwen 3 1.7B · готова (офлайн)";
+      } else if (st.cached) {
+        localLlmStatusText.textContent = "Qwen 3 1.7B · в кэше (выгружена)";
       } else {
-        localLlmStatusText.textContent = "Офлайн-модель (.gguf) не загружена";
+        localLlmStatusText.textContent = "Qwen 3 1.7B не скачана (~1.28 GB)";
       }
+    }
+    if (btnLocalQuickDl) {
+      btnLocalQuickDl.style.display = st.loaded || st.loading ? "none" : "inline-flex";
+      btnLocalQuickDl.textContent = st.cached ? "▶ Запустить" : "⬇ Скачать 1.7B";
     }
     if (btnLocalUnloadQuick) {
       btnLocalUnloadQuick.style.display = st.loaded && !st.loading ? "inline-flex" : "none";
@@ -4506,15 +4545,18 @@
     if (localLlmProgWrap) {
       localLlmProgWrap.style.display = st.loading ? "flex" : "none";
       if (st.loading) {
-        const pct = Math.max(0, Math.min(100, Number(st.loadPct) || 0));
         if (localLlmProgFill) localLlmProgFill.style.width = `${pct}%`;
-        if (localLlmProgLabel) localLlmProgLabel.textContent = st.loadLabel || `${pct}%`;
+        if (localLlmProgLabel) {
+          localLlmProgLabel.textContent = p
+            ? `${p.detailText} (${pctText})`
+            : "0.0 MB / ~1.28 GB (0.0%)";
+        }
       }
     }
     if (localLlmSideBadge) {
       localLlmSideBadge.textContent = st.loading
-        ? `${Math.round(Number(st.loadPct) || 0)}%`
-        : (st.loaded && st.model ? st.model.params : "GGUF");
+        ? pctText
+        : (st.loaded ? "ON" : (st.cached ? "Кэш" : "1.7B"));
     }
     if (localLlmSysPill) {
       const clean = !state.apiCfg || state.apiCfg.noSystemPrompt || !String(state.apiCfg.systemPrompt || "").trim();
@@ -4524,18 +4566,46 @@
     if (localLlmMetaQuick) {
       localLlmMetaQuick.textContent = st.loaded && st.model
         ? `n_ctx=${st.model.nCtx} · ${st.model.multithread ? `${st.model.threads} пот.` : "1 пот. WASM"} · 100% офлайн`
-        : "llama.cpp WASM · 0 ключей · OPFS-кэш";
+        : "Qwen 3 1.7B · Q4_K_M · 0 ключей · OPFS-кэш";
     }
-    // Live-update modal progress bar if open
+
+    // 3. Live-update modal counters directly (no full innerHTML flicker!)
     const mWrap = document.getElementById("ggufModalProgWrap");
     if (mWrap) {
       mWrap.style.display = st.loading ? "flex" : "none";
       if (st.loading) {
-        const pct = Math.max(0, Math.min(100, Number(st.loadPct) || 0));
         const fill = document.getElementById("ggufModalProgFill");
-        const lbl = document.getElementById("ggufModalProgLabel");
+        const phaseEl = document.getElementById("ggufModalPhase");
+        const pctEl = document.getElementById("ggufModalPct");
+        const bytesEl = document.getElementById("ggufModalBytes");
+        const speedEl = document.getElementById("ggufModalSpeed");
         if (fill) fill.style.width = `${pct}%`;
-        if (lbl) lbl.textContent = st.loadLabel || `${pct}%`;
+        if (phaseEl) phaseEl.textContent = (p && p.phaseText) || "Скачивание Qwen 3 1.7B";
+        if (pctEl) pctEl.textContent = pctText;
+        if (bytesEl) bytesEl.textContent = (p && p.sizeText) || "0.0 MB / ~1.28 GB";
+        if (speedEl) speedEl.textContent = speedEta;
+      }
+    }
+    if (state.mode === "local") updateComposerHint();
+  }
+
+  async function startPrimaryModelDownload(fromModal) {
+    if (!localLlm) return;
+    if (fromModal) renderLocalLlmModalBody("", true);
+    try {
+      await localLlm.loadPrimaryModel({});
+      applyMode("local");
+      applyInternet(state.internetEnabled);
+      if (document.getElementById("localLlmModal") && document.getElementById("localLlmModal").classList.contains("open")) {
+        renderLocalLlmModalBody("✓ Qwen 3 1.7B скачана и готова к офлайн-работе!", true);
+      }
+      showToast("✓ Qwen 3 1.7B готова (100% офлайн)!");
+    } catch (err) {
+      const msg = String((err && err.message) || err || "Ошибка загрузки Qwen 3 1.7B");
+      if (document.getElementById("localLlmModal") && document.getElementById("localLlmModal").classList.contains("open")) {
+        renderLocalLlmModalBody(msg, false);
+      } else {
+        showToast(msg);
       }
     }
   }
@@ -4555,81 +4625,64 @@
     const body = document.getElementById("localLlmModalBody");
     if (!body || !localLlm) return;
     const st = localLlm.getStatus();
+    const m = localLlm.PRIMARY_MODEL;
     const cfg = st.cfg;
     const sup = st.support;
-    const cachedSet = new Set(cfg.cachedUrls || []);
+    const p = st.progress;
     const apiCfgNow = state.apiCfg || (freeApi ? freeApi.loadConfig() : { noSystemPrompt: true, systemPrompt: "" });
     const isClean = Boolean(apiCfgNow.noSystemPrompt);
-
     const flashCls = flashMsg ? (flashOk ? " ok" : " err") : "";
-    const statusLine = st.loaded && st.model
-      ? `🟢 Активна: <strong>${escHtml(st.model.name)}</strong> (${escHtml(st.model.params)} · ${escHtml(st.model.quant)} · n_ctx=${st.model.nCtx} · 100% офлайн)`
-      : (st.loading
-          ? `⏳ ${escHtml((localLlmLastProgress && localLlmLastProgress.label) || "Загрузка модели…")}`
-          : "⚪ Модель не загружена — выберите любую ниже или откройте свой <code>.gguf</code> файл");
 
-    const cardsHtml = localLlm.CATALOG.map((m) => {
-      const isAct = Boolean(st.loaded && st.model && st.model.id === m.id);
-      const isCached = cachedSet.has(m.url);
-      const badgeHtml = isAct
-        ? `<span class="gguf-badge cached">✓ Активна</span>`
-        : (isCached
-            ? `<span class="gguf-badge cached">В кэше</span>`
-            : `<span class="gguf-badge">${escHtml(m.badge)}</span>`);
-      const btnLabel = isAct
-        ? "Выгрузить"
-        : (isCached ? "▶ Запустить (офлайн)" : `⬇ Скачать (~${m.sizeMB} MB)`);
-      const btnCls = isAct ? "btn-secondary" : "btn-primary";
-      return (
-        `<div class="gguf-card${isAct ? " active" : ""}">` +
-        `<div class="gguf-card-head"><div class="gguf-card-name">${escHtml(m.name)}</div>${badgeHtml}</div>` +
-        `<div class="gguf-specs">` +
-        `<span>${escHtml(m.params)}</span>` +
-        `<span>${escHtml(m.quant)}</span>` +
-        `<span>~${m.sizeMB} MB</span>` +
-        `<span>RAM ${escHtml(m.ramGB)}</span>` +
-        `<span>${escHtml(m.langs)}</span>` +
-        `</div>` +
-        `<div class="gguf-note">${escHtml(m.note)}</div>` +
-        `<div class="gguf-card-actions">` +
-        `<button type="button" class="${btnCls}" data-gguf-action="${isAct ? "unload" : "load"}" data-gguf-id="${escHtml(m.id)}" ${st.loading ? "disabled" : ""}>${escHtml(btnLabel)}</button>` +
-        (isCached && !isAct ? `<button type="button" class="btn-secondary" style="flex:0 0 auto;padding:6px 9px" data-gguf-del="${encodeURIComponent(m.url)}" title="Удалить из кэша" ${st.loading ? "disabled" : ""}>🗑</button>` : "") +
-        `</div></div>`
-      );
-    }).join("");
+    const badgeHtml = st.loaded
+      ? `<span class="gguf-badge cached">✓ Активна (офлайн)</span>`
+      : (st.loading
+          ? `<span class="gguf-badge">⬇ Скачивание…</span>`
+          : (st.cached
+              ? `<span class="gguf-badge cached">✓ В кэше устройства</span>`
+              : `<span class="gguf-badge">${escHtml(m.badge)}</span>`));
+
+    const mainBtnText = st.loaded
+      ? "Выгрузить из RAM"
+      : (st.cached ? "▶ Запустить Qwen 3 1.7B (офлайн)" : "⬇ Скачать Qwen 3 1.7B (~1.28 GB)");
 
     body.innerHTML =
-      `<div class="gguf-status-banner">` +
-      `<div class="gguf-status-top">` +
-      `<div style="font-size:12.5px;line-height:1.4">${statusLine}</div>` +
-      (st.loaded && !st.loading ? `<button type="button" id="btnGgufUnloadTop" class="btn-secondary" style="padding:4px 10px;font-size:11.5px">Выгрузить</button>` : "") +
+      `<div class="gguf-single-card${st.loaded ? " active" : ""}">` +
+      `<div class="gguf-card-head">` +
+      `<div><div class="gguf-card-name" style="font-size:16px">${escHtml(m.name)}</div>` +
+      `<div style="font-size:11px;font-family:var(--font-mono);color:var(--text-muted);margin-top:2px">${escHtml(m.repo)}</div></div>` +
+      badgeHtml +
       `</div>` +
-      `<div id="ggufModalProgWrap" class="local-llm-prog-wrap" style="display:${st.loading ? "flex" : "none"}">` +
-      `<div class="local-llm-prog-track"><div id="ggufModalProgFill" class="local-llm-prog-fill" style="width:${(localLlmLastProgress && localLlmLastProgress.pct) || 0}%"></div></div>` +
-      `<div class="local-llm-prog-meta">` +
-      `<span id="ggufModalProgLabel">${escHtml((localLlmLastProgress && localLlmLastProgress.label) || "Загрузка…")}</span>` +
+      `<div class="gguf-specs">` +
+      `<span>1.7B пар.</span>` +
+      `<span>Q4_K_M</span>` +
+      `<span>~1.28 GB</span>` +
+      `<span>RAM ${escHtml(m.ramGB)}</span>` +
+      `<span>${escHtml(m.langs)}</span>` +
+      `<span>0 ключей</span>` +
+      `</div>` +
+      `<div class="gguf-note">${escHtml(m.note)}</div>` +
+
+      `<div id="ggufModalProgWrap" class="gguf-live-box" style="display:${st.loading ? "flex" : "none"}">` +
+      `<div class="gguf-live-row">` +
+      `<span id="ggufModalPhase" style="font-weight:700">${escHtml((p && p.phaseText) || "Скачивание Qwen 3 1.7B")}</span>` +
+      `<span id="ggufModalPct" class="gguf-live-pct">${escHtml((p && p.pctText) || "0.0%")}</span>` +
+      `</div>` +
+      `<div class="local-llm-prog-track" style="height:10px"><div id="ggufModalProgFill" class="local-llm-prog-fill" style="width:${(p && p.pct) || 0}%"></div></div>` +
+      `<div class="gguf-live-row" style="font-size:11px;color:var(--text-secondary)">` +
+      `<span id="ggufModalBytes">${escHtml((p && p.sizeText) || "0.0 MB / ~1.28 GB")}</span>` +
+      `<span id="ggufModalSpeed">${escHtml((p && (p.speedText || p.detailText)) || "подключение…")}</span>` +
       `<button type="button" id="btnGgufCancel" class="local-llm-cancel">Отмена</button>` +
       `</div></div>` +
+
+      `<div class="btn-row" style="margin-top:2px">` +
+      `<button type="button" id="btnGgufPrimary" class="${st.loaded ? "btn-secondary" : "btn-primary"}" ${st.loading ? "disabled" : ""}>${escHtml(mainBtnText)}</button>` +
+      (st.cached && !st.loading ? `<button type="button" id="btnGgufClearCache" class="btn-secondary">🗑 Удалить кэш</button>` : "") +
+      `</div>` +
       `<div style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono)">` +
-      `WASM: ${sup.wasm ? "✓" : "✗"} · SIMD: ${sup.simd ? "✓" : "compat"} · OPFS-кэш: ${sup.opfs ? "✓" : "нет"} · Потоки: ${sup.crossOriginIsolated ? "multi" : "single"} · Движок: wllama ${localLlm.WLLAMA_VER}` +
+      `WASM: ${sup.wasm ? "✓" : "✗"} · SIMD: ${sup.simd ? "✓" : "compat"} · OPFS: ${sup.opfs ? "✓" : "нет"} · Потоки: ${sup.crossOriginIsolated ? "multi" : "single"} · wllama ${localLlm.WLLAMA_VER}` +
       `</div></div>` +
 
       (flashMsg ? `<div class="api-test-status${flashCls}" style="margin-bottom:10px">${escHtml(flashMsg)}</div>` : "") +
-
-      `<div class="xray-title" style="margin-bottom:6px">Open-weight модели с Hugging Face (без ключа, кэш на телефоне)</div>` +
-      `<div class="gguf-grid">${cardsHtml}</div>` +
-
-      `<div class="gguf-custom-box">` +
-      `<div class="xray-title" style="margin:0">Своя GGUF-модель (ссылка или файл с телефона)</div>` +
-      `<div class="gguf-custom-row">` +
-      `<input id="ggufCustomUrl" type="url" value="${escHtml(cfg.customUrl || "")}" placeholder="https://huggingface.co/.../resolve/main/model.gguf">` +
-      `<button type="button" id="btnGgufLoadUrl" class="btn-primary" ${st.loading ? "disabled" : ""}>Скачать URL</button>` +
-      `</div>` +
-      `<div class="gguf-custom-row">` +
-      `<button type="button" id="btnGgufPickFile" class="btn-secondary" ${st.loading ? "disabled" : ""}>📁 Выбрать .gguf с телефона (офлайн)</button>` +
-      `<input id="ggufFileInput" type="file" accept=".gguf" style="display:none">` +
-      `<button type="button" id="btnGgufClearCache" class="btn-secondary" ${st.loading ? "disabled" : ""}>🗑 Очистить весь кэш</button>` +
-      `</div></div>` +
 
       `<div class="api-grid-3">` +
       `<div class="field"><label for="ggufNCtx">Контекст (n_ctx)</label>` +
@@ -4641,20 +4694,19 @@
       `</div>` +
 
       `<div class="auto-checks">` +
-      `<label><input type="checkbox" id="chkGgufNoSys" ${isClean ? "checked" : ""}> 🧹 <strong>Без системного промпта</strong> (чистый режим, общий с API)</label>` +
-      `<label><input type="checkbox" id="chkGgufThink" ${cfg.enableThinking ? "checked" : ""}> 💭 Включить встроенное <code>&lt;think&gt;</code> у Qwen 3</label>` +
+      `<label><input type="checkbox" id="chkGgufNoSys" ${isClean ? "checked" : ""}> 🧹 <strong>Без системного промпта приложения</strong> (<code>role: "system"</code> не отправляется)</label>` +
+      `<label><input type="checkbox" id="chkGgufThink" ${cfg.enableThinking ? "checked" : ""}> 💭 Показывать встроенные рассуждения <code>&lt;think&gt;</code> Qwen 3</label>` +
       `<label><input type="checkbox" id="chkGgufCompat" ${cfg.useCompatWasm ? "checked" : ""}> Режим совместимости WASM (для старых CPU без SIMD)</label>` +
       `</div>` +
 
       `<div class="btn-row">` +
       `<button type="button" id="btnGgufSaveCfg" class="btn-secondary">Сохранить параметры</button>` +
-      `<button type="button" id="btnGgufUseMode" class="btn-primary">Перейти в чат («Офлайн»)</button>` +
+      `<button type="button" id="btnGgufUseMode" class="btn-primary">В чат («Офлайн»)</button>` +
       `</div>` +
-      `<div class="auto-note">ℹ При первой загрузке дополнительно скачивается движок <strong>llama.cpp WASM (~10 MB)</strong> и сохраняется в локальный кэш. После этого скачанные модели работают <strong>полностью без интернета</strong>. Веса хранятся в OPFS/кэше устройства и не требуют API-ключа.</div>`;
+      `<div class="auto-note">ℹ Используются стандартные официальные веса <strong>Qwen 3 1.7B</strong>. Отключение системного промпта убирает только инструкции приложения (без изменения встроенного поведения модели). Прогресс скачивания в реальном времени (MB / GB, %, MB/s, ETA) отображается также в верхней полосе, даже если закрыть это окно.</div>`;
 
     const persistGgufCfg = () => {
       const next = localLlm.loadConfig();
-      next.customUrl = String((document.getElementById("ggufCustomUrl") && document.getElementById("ggufCustomUrl").value) || "").trim();
       next.nCtx = Math.max(512, Math.min(8192, Math.round(Number(document.getElementById("ggufNCtx").value) || 2048)));
       const tv = Number(document.getElementById("ggufTemp").value);
       next.temperature = Number.isFinite(tv) ? Math.max(0, Math.min(2, tv)) : 0.7;
@@ -4665,6 +4717,7 @@
       if (freeApi) {
         const ac = state.apiCfg || freeApi.loadConfig();
         ac.noSystemPrompt = Boolean(document.getElementById("chkGgufNoSys").checked);
+        if (ac.noSystemPrompt) ac.systemPrompt = "";
         state.apiCfg = ac;
         freeApi.saveConfig(ac);
       }
@@ -4672,83 +4725,35 @@
       updateComposerHint();
     };
 
-    const runLoad = async (fn) => {
-      persistGgufCfg();
-      localLlmLastProgress = { stage: "runtime", pct: 2, label: "Инициализация llama.cpp…" };
-      renderLocalLlmModalBody("", true);
-      try {
-        await fn((p) => { localLlmLastProgress = p; });
-        applyMode("local");
-        applyInternet(state.internetEnabled);
-        renderLocalLlmModalBody("✓ Модель загружена и готова к офлайн-общению!", true);
-        showToast("✓ Офлайн LLM готова!");
-      } catch (err) {
-        renderLocalLlmModalBody(String((err && err.message) || err || "Ошибка загрузки"), false);
-      }
-    };
-
-    body.querySelectorAll("[data-gguf-action]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const act = btn.dataset.ggufAction;
-        const id = btn.dataset.ggufId;
-        if (act === "unload") {
+    const btnPrimary = document.getElementById("btnGgufPrimary");
+    if (btnPrimary) {
+      btnPrimary.addEventListener("click", async () => {
+        if (st.loaded) {
           await localLlm.unloadModel();
-          renderLocalLlmModalBody("Модель выгружена из оперативной памяти (файл остался в кэше).", true);
+          renderLocalLlmModalBody("Qwen 3 1.7B выгружена из RAM (файл остался в кэше).", true);
         } else {
-          await runLoad((onP) => localLlm.loadCatalogModel(id, { onProgress: onP }));
+          persistGgufCfg();
+          await startPrimaryModelDownload(true);
         }
-      });
-    });
-
-    body.querySelectorAll("[data-gguf-del]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const u = decodeURIComponent(btn.dataset.ggufDel);
-        await localLlm.deleteCachedModel(u);
-        renderLocalLlmModalBody("Модель удалена из кэша.", true);
-      });
-    });
-
-    const btnUnlTop = document.getElementById("btnGgufUnloadTop");
-    if (btnUnlTop) {
-      btnUnlTop.addEventListener("click", async () => {
-        await localLlm.unloadModel();
-        renderLocalLlmModalBody("Модель выгружена из RAM.", true);
       });
     }
     const btnCancel = document.getElementById("btnGgufCancel");
     if (btnCancel) {
       btnCancel.addEventListener("click", () => localLlm.cancelDownload());
     }
-    const btnLoadUrl = document.getElementById("btnGgufLoadUrl");
-    if (btnLoadUrl) {
-      btnLoadUrl.addEventListener("click", async () => {
-        const u = (document.getElementById("ggufCustomUrl").value || "").trim();
-        await runLoad((onP) => localLlm.loadCustomUrl(u, { onProgress: onP }));
-      });
-    }
-    const btnPickFile = document.getElementById("btnGgufPickFile");
-    const fileInp = document.getElementById("ggufFileInput");
-    if (btnPickFile && fileInp) {
-      btnPickFile.addEventListener("click", () => fileInp.click());
-      fileInp.addEventListener("change", async () => {
-        const f = fileInp.files && fileInp.files[0];
-        if (!f) return;
-        await runLoad((onP) => localLlm.loadLocalFile(f, { onProgress: onP }));
-      });
-    }
     const btnClr = document.getElementById("btnGgufClearCache");
     if (btnClr) {
       btnClr.addEventListener("click", async () => {
         await localLlm.clearAllCache();
-        renderLocalLlmModalBody("Весь кэш моделей и WASM-рантайма очищен.", true);
-        showToast("Кэш офлайн LLM очищен");
+        renderLocalLlmModalBody("Кэш Qwen 3 1.7B и WASM-движка удалён.", true);
+        showToast("Кэш удалён");
       });
     }
     const btnSave = document.getElementById("btnGgufSaveCfg");
     if (btnSave) {
       btnSave.addEventListener("click", () => {
         persistGgufCfg();
-        renderLocalLlmModalBody("Параметры сохранены (изменение n_ctx применится при следующей загрузке модели).", true);
+        renderLocalLlmModalBody("Параметры сохранены.", true);
       });
     }
     const btnUse = document.getElementById("btnGgufUseMode");
@@ -4769,12 +4774,14 @@
       openLocalLlmModal();
     });
   }
+  if (btnLocalQuickDl) btnLocalQuickDl.addEventListener("click", () => startPrimaryModelDownload(false));
   if (btnLocalPickQuick) btnLocalPickQuick.addEventListener("click", () => openLocalLlmModal());
   if (btnLocalCancelQuick && localLlm) btnLocalCancelQuick.addEventListener("click", () => localLlm.cancelDownload());
+  if (btnGlobalDlCancel && localLlm) btnGlobalDlCancel.addEventListener("click", () => localLlm.cancelDownload());
   if (btnLocalUnloadQuick && localLlm) {
     btnLocalUnloadQuick.addEventListener("click", async () => {
       await localLlm.unloadModel();
-      showToast("Офлайн LLM выгружена из RAM");
+      showToast("Qwen 3 1.7B выгружена из RAM");
     });
   }
   if (localLlm) {

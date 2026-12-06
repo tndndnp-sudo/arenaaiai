@@ -31,7 +31,7 @@ class FakeTelegram:
     def call(self, method, payload):
         self.calls.append(method)
         if method == "getMe":
-            return {"username": "iskra_test_bot"}
+            return {"username": "earn_test_bot"}
         return {}
 
     def send_message(self, chat_id, text, reply_markup=None):
@@ -166,7 +166,7 @@ class TestBusinessAutomation(BotTestCase):
         self.assertEqual((p["hours_start"], p["hours_end"]), (9, 21))
         self.assertEqual(p["autopilot"], 1)
         self.assertTrue(p["code"])
-        self.assertIn("iskra_test_bot?start=" + p["code"], self.fake.last_to(OWNER))
+        self.assertIn("earn_test_bot?start=" + p["code"], self.fake.last_to(OWNER))
 
     def test_faq_and_visitor_autoreply(self):
         p = self.setup_business()

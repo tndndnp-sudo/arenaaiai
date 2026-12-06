@@ -7,6 +7,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 
+DEFAULT_DB_PATH = "telegram_bot.db"
+
+
 def load_dotenv(path: str | Path = ".env") -> None:
     p = Path(path)
     if not p.is_file():
@@ -24,7 +27,7 @@ def load_dotenv(path: str | Path = ".env") -> None:
 class Config:
     token: str | None = None                 # None = не задан
     admin_ids: set[int] = field(default_factory=set)
-    db_path: str = "iskra_bot.db"
+    db_path: str = DEFAULT_DB_PATH
     poll_timeout: int = 30
 
     @classmethod
@@ -38,7 +41,7 @@ class Config:
         return cls(
             token=token,
             admin_ids=admins,
-            db_path=os.getenv("BOT_DB_PATH") or "iskra_bot.db",
+            db_path=os.getenv("BOT_DB_PATH") or DEFAULT_DB_PATH,
             poll_timeout=int(os.getenv("POLL_TIMEOUT") or 30),
         )
 

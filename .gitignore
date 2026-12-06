@@ -1,33 +1,31 @@
+# Python and local tooling
 .venv/
-.cache/
+venv/
 __pycache__/
 *.py[cod]
-*.pyo
-.DS_Store
-Thumbs.db
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.cache/
 *.log
-tmp/
-android/.gradle/
-android/build/
-android/app/build/
-android/local.properties
+.DS_Store
+Thumbs.db
 
-# Telegram-бот: секреты и SQLite, включая базы в подпапках.
-telegram-bot/.env
-telegram-bot/.env.*
-!telegram-bot/.env.example
-telegram-bot/**/*.db
-telegram-bot/**/*.db-journal
-telegram-bot/**/*.db-wal
-telegram-bot/**/*.db-shm
-telegram-bot/**/*.sqlite
-telegram-bot/**/*.sqlite-journal
-telegram-bot/**/*.sqlite-wal
-telegram-bot/**/*.sqlite-shm
-telegram-bot/**/*.sqlite3
-telegram-bot/**/*.sqlite3-journal
-telegram-bot/**/*.sqlite3-wal
-telegram-bot/**/*.sqlite3-shm
+# Secrets: keep only the example configuration.
+.env
+.env.*
+!.env.example
+
+# SQLite data and sidecars anywhere in the repository.
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm

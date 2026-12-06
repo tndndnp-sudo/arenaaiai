@@ -1,4 +1,2 @@
-numpy>=1.24.0
-Pillow>=10.0.0
-cryptography>=42.0.0
-androguard>=4.1.0
+# Внешних зависимостей нет: только Python 3.11+ из стандартной библиотеки
+# (urllib для Telegram Bot API, sqlite3 для хранилища).

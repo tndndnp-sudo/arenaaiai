@@ -1,0 +1,25 @@
+# Основной Render Blueprint: платный Background Worker + платный диск.
+# Бот работает через long polling; БД хранится на диске между рестартами.
+# Токен вписывается в Render при создании, а не в этот файл.
+services:
+  - type: worker
+    name: iskra-telegram-bot
+    runtime: python
+    plan: 0.5c-512mb
+    numInstances: 1
+    rootDir: telegram-bot
+    buildCommand: python -m py_compile bot.py app/*.py
+    startCommand: python bot.py
+    envVars:
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: BOT_DB_PATH
+        value: /var/data/iskra_bot.db
+      - key: PYTHON_VERSION
+        value: "3.11.11"
+      - key: PYTHONUNBUFFERED
+        value: "1"
+    disk:
+      name: data
+      mountPath: /var/data
+      sizeGB: 1

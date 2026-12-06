@@ -15,3 +15,19 @@ android/build/
 android/app/build/
 android/local.properties
 
+# Telegram-бот: секреты и SQLite, включая базы в подпапках.
+telegram-bot/.env
+telegram-bot/.env.*
+!telegram-bot/.env.example
+telegram-bot/**/*.db
+telegram-bot/**/*.db-journal
+telegram-bot/**/*.db-wal
+telegram-bot/**/*.db-shm
+telegram-bot/**/*.sqlite
+telegram-bot/**/*.sqlite-journal
+telegram-bot/**/*.sqlite-wal
+telegram-bot/**/*.sqlite-shm
+telegram-bot/**/*.sqlite3
+telegram-bot/**/*.sqlite3-journal
+telegram-bot/**/*.sqlite3-wal
+telegram-bot/**/*.sqlite3-shm

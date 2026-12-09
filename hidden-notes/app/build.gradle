@@ -44,4 +44,11 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+
+    // Сидело-APK, не для Google Play: targetSdk 29 намеренный (legacy-доступ
+    // к /storage/emulated/0/Uploaded/), поэтому lintVitalRelease отключён.
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
 }

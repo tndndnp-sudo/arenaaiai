@@ -26,21 +26,66 @@ jobs:
       - name: Build & verify release APK
         working-directory: hidden-notes
         run: |
-          gradle assembleRelease
+          set +e
+          emit_ann() {
+            # stdin -> одно annotation с переносами строк (%0A)
+            python3 -c '
+          import sys
+          title = sys.argv[1]
+          text = sys.stdin.read().replace("\r", "")
+          text = text.replace("%", "%25").replace("\n", "%0A")
+          print(f"::error title={title}::{text}")
+          ' "$1"
+          }
+
+          echo "=== gradle assembleRelease ==="
+          gradle assembleRelease --stacktrace > /tmp/build.log 2>&1
+          GR=$?
+          tail -n 20 /tmp/build.log
+          if [ $GR -ne 0 ]; then
+            tail -n 60 /tmp/build.log | emit_ann "gradle assembleRelease failed"
+            exit 1
+          fi
+
           APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "::error title=APK not found::$(find app/build -type f 2>/dev/null | head -50 | python3 -c 'import sys;print(sys.stdin.read().replace(chr(37),chr(37)*2).replace(chr(10),chr(37)+"0A"),end="")')"
+            exit 1
+          fi
           echo "Built: $APK"
           ls -lh "$APK"
+
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           BUILD_TOOLS=$(ls -d "$SDK"/build-tools/* | sort -V | tail -n 1)
+
           echo "=== zipalign ==="
           "$BUILD_TOOLS/zipalign" -c 4 "$APK"
+          if [ $? -ne 0 ]; then
+            echo "::error title=zipalign FAILED::apk is not 4-byte aligned"
+            exit 1
+          fi
+
           echo "=== apksigner ==="
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" > /tmp/sig.log 2>&1
+          if [ $? -ne 0 ]; then
+            cat /tmp/sig.log | emit_ann "apksigner verify FAILED"
+            exit 1
+          fi
+          cat /tmp/sig.log
+
           echo "=== aapt2 badging ==="
-          "$BUILD_TOOLS/aapt2" dump badging "$APK" | head -25
+          "$BUILD_TOOLS/aapt2" dump badging "$APK" > /tmp/badging.log 2>&1
+          if [ $? -ne 0 ]; then
+            cat /tmp/badging.log | emit_ann "aapt2 dump badging FAILED"
+            exit 1
+          fi
+          head -25 /tmp/badging.log
+
           cp "$APK" ../hidden-notes.apk
+          echo "OK hidden-notes.apk" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK artifact
+        if: always() && hashFiles('hidden-notes.apk') != ''
         uses: actions/upload-artifact@v4
         with:
           name: hidden-notes-apk

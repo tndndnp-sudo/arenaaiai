@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/flashRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/flash_bg_off">
+
+    <Button
+        android:id="@+id/flashToggle"
+        android:layout_width="170dp"
+        android:layout_height="170dp"
+        android:layout_gravity="center"
+        android:background="@drawable/flash_btn_bg"
+        android:includeFontPadding="false"
+        android:minHeight="0dp"
+        android:minWidth="0dp"
+        android:text="@string/flash_off"
+        android:textColor="#B0BEC5"
+        android:textSize="20sp"
+        android:textStyle="bold" />
+</FrameLayout>

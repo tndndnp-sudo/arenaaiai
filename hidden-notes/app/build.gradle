@@ -1,0 +1,47 @@
+plugins {
+    id 'com.android.application'
+}
+
+def keystore = file("../release.keystore")
+
+android {
+    namespace 'com.mobile.tools'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.mobile.tools"
+        minSdk 24
+        targetSdk 29
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    signingConfigs {
+        release {
+            if (keystore.exists()) {
+                storeFile keystore
+                storePassword "notes2026"
+                keyAlias "hn"
+                keyPassword "notes2026"
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            if (keystore.exists()) {
+                signingConfig signingConfigs.release
+            }
+        }
+        debug {
+            debuggable true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

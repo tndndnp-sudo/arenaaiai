@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Калькулятор</string>
+
+    <!-- Маскировки -->
+    <string name="disguise_calc">Калькулятор</string>
+    <string name="disguise_clock">Часы</string>
+    <string name="disguise_calendar">Календарь</string>
+    <string name="disguise_compass">Компас</string>
+    <string name="disguise_flashlight">Фонарик</string>
+    <string name="disguise_weather">Погода</string>
+
+    <!-- Общее -->
+    <string name="vault_title">Заметки</string>
+    <string name="action_search">Поиск</string>
+    <string name="action_settings">Настройки</string>
+    <string name="action_lock">Заблокировать</string>
+    <string name="action_save">Сохранить</string>
+    <string name="action_delete">Удалить</string>
+    <string name="cancel">Отмена</string>
+    <string name="ok">ОК</string>
+    <string name="loading">Загрузка…</string>
+    <string name="empty_list">Пока нет заметок.\nНажмите «+», чтобы создать первую.</string>
+    <string name="no_results">Ничего не найдено</string>
+
+    <!-- Доступ к хранилищу -->
+    <string name="perm_title">Доступ к папке</string>
+    <string name="perm_text">Заметки хранятся в папке\n/storage/emulated/0/Uploaded/\n\nЧтобы читать и сохранять их, приложению нужен доступ к файлам.</string>
+    <string name="perm_button">Предоставить доступ</string>
+    <string name="perm_denied">Нет доступа к папке Uploaded. Предоставьте доступ в настройках и вернитесь в приложение.</string>
+    <string name="storage_ok">Доступ к папке есть</string>
+    <string name="storage_no">Доступа к папке нет</string>
+    <string name="open_storage_settings">Открыть настройки доступа</string>
+
+    <!-- PIN -->
+    <string name="pin_title">PIN-код</string>
+    <string name="pin_hint">Введите PIN-код</string>
+    <string name="pin_wrong">Неверный PIN-код</string>
+    <string name="pin_wait">Проверка…</string>
+    <string name="pin_changed">PIN-код изменён</string>
+    <string name="pin_mismatch">Новые PIN-коды не совпадают</string>
+    <string name="pin_incorrect_old">Текущий PIN-код неверный</string>
+    <string name="pin_default_hint">Сейчас действует PIN по умолчанию — 1234. Смените его в настройках.</string>
+    <string name="pin_cooldown">Подождите %1$d с</string>
+
+    <!-- Заметки -->
+    <string name="edit_new">Новая заметка</string>
+    <string name="edit_existing">Заметка</string>
+    <string name="hint_title">Заголовок</string>
+    <string name="hint_body">Текст заметки…</string>
+    <string name="saved">Сохранено</string>
+    <string name="save_error">Не удалось сохранить</string>
+    <string name="delete_confirm">Удалить заметку «%1$s»?</string>
+    <string name="deleted">Удалено</string>
+    <string name="menu_open">Открыть</string>
+    <string name="menu_edit">Изменить</string>
+    <string name="menu_share">Поделиться</string>
+    <string name="menu_delete">Удалить</string>
+    <string name="discard_confirm">Сохранить изменения?</string>
+    <string name="discard_save">Сохранить</string>
+    <string name="discard_discard">Не сохранять</string>
+
+    <!-- Настройки -->
+    <string name="settings_title">Настройки</string>
+    <string name="row_pin">Сменить PIN-код</string>
+    <string name="row_disguise">Маскировка приложения</string>
+    <string name="row_folder">Папка хранения</string>
+    <string name="row_format">Формат файлов</string>
+    <string name="row_about">Версия приложения</string>
+    <string name="row_lock">Заблокировать сейчас</string>
+    <string name="folder_path">/storage/emulated/0/Uploaded</string>
+    <string name="format_desc">Заметки — это файлы *.exe в папке Uploaded. Содержимое зашифровано (AES-256-GCM) и без PIN-кода не читается.</string>
+    <string name="old_pin">Текущий PIN</string>
+    <string name="new_pin">Новый PIN</string>
+    <string name="repeat_pin">Повторите новый PIN</string>
+    <string name="disguise_dialog_title">Иконка и имя на рабочем столе</string>
+    <string name="disguise_changed">Маскировка изменена</string>
+    <string name="version_label">Версия 1.0.0</string>
+
+    <!-- Маскировка: Часы -->
+    <string name="clock_tz_label">локальное время</string>
+
+    <!-- Маскировка: Календарь -->
+    <string name="cal_prev">‹</string>
+    <string name="cal_next">›</string>
+
+    <!-- Маскировка: Компас -->
+    <string name="compass_hint">Север</string>
+
+    <!-- Маскировка: Фонарик -->
+    <string name="flash_on">ВКЛ</string>
+    <string name="flash_off">ВЫКЛ</string>
+
+    <!-- Маскировка: Погода -->
+    <string name="weather_city">Москва</string>
+    <string name="weather_cond">Облачно</string>
+    <string name="weather_feels">Ощущается как +10°</string>
+    <string name="weather_updated">Обновлено сейчас</string>
+</resources>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="calc_bg">#101418</color>
+    <color name="calc_display">#FFFFFF</color>
+    <color name="calc_btn_digit">#2A2E35</color>
+    <color name="calc_btn_func">#1B1F24</color>
+    <color name="calc_btn_op">#E8871E</color>
+    <color name="calc_btn_text">#FFFFFF</color>
+
+    <color name="pin_bg">#14181C</color>
+    <color name="pin_accent">#4FC3F7</color>
+    <color name="pin_text">#FFFFFF</color>
+    <color name="pin_btn">#232A31</color>
+
+    <color name="flash_bg_off">#000000</color>
+    <color name="flash_btn_off">#2B2F33</color>
+    <color name="flash_btn_on">#FFF3C4</color>
+
+    <color name="weather_bg">#4A90D9</color>
+    <color name="weather_text">#FFFFFF</color>
+
+    <color name="cal_today">#E8871E</color>
+    <color name="cal_header">#FAFAFA</color>
+    <color name="cal_cell">#FFFFFF</color>
+    <color name="cal_text">#212121</color>
+    <color name="cal_muted">#9E9E9E</color>
+
+    <color name="vault_bg">#FAFAFA</color>
+    <color name="row_title">#212121</color>
+    <color name="row_meta">#757575</color>
+</resources>

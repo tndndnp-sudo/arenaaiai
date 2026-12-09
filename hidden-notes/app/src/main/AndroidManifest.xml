@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_calc"
+        android:label="@string/app_name"
+        android:requestLegacyExternalStorage="true"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme">
+
+        <!-- Маскировка: Калькулятор (по умолчанию включён) -->
+        <activity
+            android:name=".CalcActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_calc"
+            android:label="@string/disguise_calc"
+            android:theme="@style/CalcTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Маскировка: Часы -->
+        <activity
+            android:name=".ClockActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_clock"
+            android:label="@string/disguise_clock"
+            android:theme="@style/DisguiseTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Маскировка: Календарь -->
+        <activity
+            android:name=".CalendarActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_calendar"
+            android:label="@string/disguise_calendar"
+            android:theme="@style/DisguiseTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Маскировка: Компас -->
+        <activity
+            android:name=".CompassActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_compass"
+            android:label="@string/disguise_compass"
+            android:theme="@style/DisguiseTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Маскировка: Фонарик -->
+        <activity
+            android:name=".FlashlightActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_flashlight"
+            android:label="@string/disguise_flashlight"
+            android:theme="@style/FlashTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Маскировка: Погода -->
+        <activity
+            android:name=".WeatherActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_weather"
+            android:label="@string/disguise_weather"
+            android:theme="@style/DisguiseTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Скрытые экраны (не имеют иконки) -->
+        <activity
+            android:name=".PinActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:theme="@style/PinTheme" />
+
+        <activity
+            android:name=".VaultActivity"
+            android:exported="false"
+            android:theme="@style/VaultTheme" />
+
+        <activity
+            android:name=".EditActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:theme="@style/VaultTheme" />
+
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false"
+            android:theme="@style/VaultTheme" />
+    </application>
+</manifest>

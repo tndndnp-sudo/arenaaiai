@@ -15,3 +15,11 @@ android/build/
 android/app/build/
 android/local.properties
 
+.tools/
+hidden-notes/.gradle/
+hidden-notes/build/
+hidden-notes/app/build/
+hidden-notes/out/
+hidden-notes/gen/
+hidden-notes/local.properties
+hidden-notes/tools/interop/classes/

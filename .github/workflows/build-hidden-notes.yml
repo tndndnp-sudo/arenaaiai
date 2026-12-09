@@ -1,0 +1,48 @@
+name: Build Hidden Notes APK
+
+on:
+  push:
+    branches: [ main, "arena/**" ]
+  workflow_dispatch:
+
+jobs:
+  build-hidden-notes:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Build & verify release APK
+        working-directory: hidden-notes
+        run: |
+          gradle assembleRelease
+          APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          echo "Built: $APK"
+          ls -lh "$APK"
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BUILD_TOOLS=$(ls -d "$SDK"/build-tools/* | sort -V | tail -n 1)
+          echo "=== zipalign ==="
+          "$BUILD_TOOLS/zipalign" -c 4 "$APK"
+          echo "=== apksigner ==="
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          echo "=== aapt2 badging ==="
+          "$BUILD_TOOLS/aapt2" dump badging "$APK" | head -25
+          cp "$APK" ../hidden-notes.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hidden-notes-apk
+          path: hidden-notes.apk
+          retention-days: 30

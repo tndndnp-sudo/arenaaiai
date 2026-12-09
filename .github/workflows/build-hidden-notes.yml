@@ -43,7 +43,20 @@ jobs:
           GR=$?
           tail -n 20 /tmp/build.log
           if [ $GR -ne 0 ]; then
-            tail -n 60 /tmp/build.log | emit_ann "gradle assembleRelease failed"
+            python3 - > /tmp/fail.txt <<'PY'
+          import re, sys
+          log = open('/tmp/build.log', errors='replace').read()
+          out = []
+          m = re.search(r'(FAILURE:.*?)(?:\* Try:|\* Get more help:|BUILD FAILED in)', log, re.S)
+          if m:
+              out.append(m.group(1)[:7000])
+          for pat in (r'^\s*> Task .*FAILED.*$', r'.*error:.*$', r'.*error CANNOT.*$', r'.*Caused by:.*$'):
+              out.extend(re.findall(pat, log, re.M | re.I)[:20])
+          if not out:
+              out = log.splitlines()[-60:]
+          sys.stdout.write('\n'.join(out))
+          PY
+            emit_ann < /tmp/fail.txt | sed 's/^::error title=::/::error title=gradle failed::/'
             exit 1
           fi
 

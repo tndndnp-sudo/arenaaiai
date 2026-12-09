@@ -56,7 +56,8 @@ jobs:
               out = log.splitlines()[-60:]
           sys.stdout.write('\n'.join(out))
           PY
-            emit_ann < /tmp/fail.txt | sed 's/^::error title=::/::error title=gradle failed::/'
+            cat /tmp/fail.txt | head -40
+            emit_ann "gradle assembleRelease failed" < /tmp/fail.txt
             exit 1
           fi
 
